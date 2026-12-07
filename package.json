@@ -8,7 +8,8 @@
     "test": "tsc -p tests && node --test \"tests/unit/*.test.ts\"",
     "build": "tsc -p . --noEmit && tsc -p src/server && vite build",
     "preview": "vite preview",
-    "playtest": "node tests/playtest.ts"
+    "playtest": "node tests/playtest.ts",
+    "check": "node src/_bl/tools/check.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2"
