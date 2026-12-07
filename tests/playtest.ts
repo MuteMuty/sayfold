@@ -561,7 +561,7 @@ await check("desktop", async () => {
   assert.ok(foot.text.endsWith("Made by Erik Pahor at BrightLoop Lab. Source Privacy"), foot.text);
   assert.deepEqual(foot.links, [
     ["Erik Pahor", "https://github.com/MuteMuty"],
-    ["BrightLoop Lab", "https://lab.brightloopapps.com"],
+    ["BrightLoop Lab", "https://lab.brightloopapps.com/"],
     ["Source", "https://github.com/MuteMuty/sayfold"],
     ["Privacy", "https://lab.brightloopapps.com/privacy"],
   ]);
