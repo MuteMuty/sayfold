@@ -5,10 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Sayfold: say an idea, get it as text</title>
     <meta name="description" content="Press record, say an idea and watch it turn into text while you talk. Review it, then send it to your own GitHub repo as an issue." />
-    <meta name="theme-color" content="#0f1714" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#eef1ec" media="(prefers-color-scheme: light)" />
     <link rel="canonical" href="https://sayfold.brightloopapps.com/" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Sayfold" />
     <meta property="og:url" content="https://sayfold.brightloopapps.com/" />
     <meta property="og:title" content="Sayfold" />
     <meta property="og:description" content="Say an idea, get it as text, and send it to your own GitHub repo." />
@@ -18,20 +17,31 @@
     <meta property="og:image:alt" content="Sayfold: say an idea, get it as text. A folded note with a red waveform above a spoken idea, written out as a task list." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#eef1ec" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1714" media="(prefers-color-scheme: dark)" />
   </head>
   <body data-state="idle">
-    <header class="top">
+    <header class="bl-nav top">
       <div class="brand-line">
         <h1 class="brand">
-          <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+          <!-- The name, not a link home: this is the home page, and reloading it would drop what you recorded. -->
+          <span class="bl-nav__mark">
+          <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
             <path d="M6 5h14l6 6v16H6z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
             <path d="M20 5v6h6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" />
             <path d="M11 15v6M15 13v10M19 16v4" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" />
           </svg>
           Sayfold
+          </span>
         </h1>
         <p class="tagline">Say an idea, get it as text</p>
       </div>
+      <nav class="bl-nav__links" aria-label="BrightLoop Lab">
+        <ul>
+          <li><a href="https://lab.brightloopapps.com/">BrightLoop Lab</a></li>
+        </ul>
+      </nav>
       <!-- Connect a GitHub repo of yours, or see and forget the one you're connected to. -->
       <button id="gh-open" class="gh-open" type="button" aria-haspopup="dialog">
         <span class="gh-dot" aria-hidden="true"></span><span id="gh-open-label" class="gh-open-label">Connect GitHub</span>
@@ -167,16 +177,18 @@
       </div>
     </dialog>
 
-    <footer class="foot">
-      <p>
-        <!-- The like heart. Hidden until the counts load from the lab hub (see core/likes.ts). -->
-        <button id="like" class="like" type="button" aria-pressed="false" hidden>
-          <svg class="heart" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.7 2.7 8.5a3.2 3.2 0 0 1 4.6-4.5l.7.7.7-.7a3.2 3.2 0 0 1 4.6 4.5z" /></svg>
-          <span id="like-n" class="like-n">0</span>
-        </button>
-        <span class="made">Made by <a href="https://github.com/MuteMuty">Erik Pahor</a> at <a href="https://lab.brightloopapps.com">BrightLoop Lab</a>.</span>
-        <span class="more"><a href="https://github.com/MuteMuty/sayfold">Source</a> <a href="https://lab.brightloopapps.com/privacy">Privacy</a></span>
-      </p>
+    <footer class="bl-footer foot">
+      <div class="bl-wrap">
+        <p>
+          <!-- The like heart. Hidden until the counts load from the lab hub (see core/likes.ts). -->
+          <button id="like" class="like" type="button" aria-pressed="false" hidden>
+            <svg class="heart" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.7 2.7 8.5a3.2 3.2 0 0 1 4.6-4.5l.7.7.7-.7a3.2 3.2 0 0 1 4.6 4.5z" /></svg>
+            <span id="like-n" class="like-n">0</span>
+          </button>
+          <span class="made">Made by <a href="https://github.com/MuteMuty">Erik Pahor</a> at <a href="https://lab.brightloopapps.com">BrightLoop Lab</a>.</span>
+        </p>
+        <nav class="more" aria-label="Links"><a href="https://github.com/MuteMuty/sayfold">Source</a> <a href="https://lab.brightloopapps.com/privacy">Privacy</a></nav>
+      </div>
     </footer>
 
     <script type="module" src="/src/main.ts"></script>
