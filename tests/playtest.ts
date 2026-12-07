@@ -555,7 +555,7 @@ await check("desktop", async () => {
 
   // The footer, exactly.
   const foot = await page.evaluate(() => ({
-    text: document.querySelector(".foot p").textContent.replace(/\s+/g, " ").trim(),
+    text: document.querySelector(".foot").textContent.replace(/\s+/g, " ").trim(),
     links: [...document.querySelectorAll(".foot a")].map((a) => [a.textContent, a.getAttribute("href")]),
   }));
   assert.ok(foot.text.endsWith("Made by Erik Pahor at BrightLoop Lab. Source Privacy"), foot.text);
