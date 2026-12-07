@@ -3,3 +3,5 @@ public/models/** -diff -merge linguist-vendored
 public/models/**/*.onnx binary
 # The playtest's spoken clips, made locally with macOS `say` (see tests/playtest.ts).
 tests/fixtures/*.wav binary
+# The BrightLoop design system, vendored by its sync tool from ~/brightloop-design. Never edit it here.
+src/_bl/** linguist-vendored
