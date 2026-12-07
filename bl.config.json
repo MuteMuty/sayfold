@@ -1,0 +1,9 @@
+{
+  "siteType": "lab-project",
+  "theme": "sayfold",
+  "publicDir": "dist",
+  "blDir": "src/_bl",
+  "cssGlobs": ["src/**/*.css"],
+  "siteOrigin": "https://sayfold.brightloopapps.com",
+  "allowOrigins": []
+}
