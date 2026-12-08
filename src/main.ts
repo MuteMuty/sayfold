@@ -1,6 +1,6 @@
 // The design system's parts (bl-nav, bl-footer) and Sayfold's theme, from the vendored copy, then
 // Sayfold's own styles. Nothing under _bl/ is edited by hand: it's synced from the design repo.
-import "./_bl/bl.css";
+import "./_bl/bl-parts.css";
 import "./_bl/theme.css";
 import "./style.css";
 import { Recorder, type Recording } from "./audio/recorder.ts";

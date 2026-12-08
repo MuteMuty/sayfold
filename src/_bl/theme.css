@@ -13,7 +13,9 @@
   --c-focus: #17211d;
   --c-decor: #c73b24;
   --c-x-fold: #dfe5dc;
-  --c-x-ok: #2f7d57;
+  --c-x-ok: #2b7651;
+  --unlit: var(--frame-unlit-light);
+  --side-dim: var(--frame-side-dim-light);
   --font-display: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light dark;
@@ -34,6 +36,8 @@
     --c-decor: #ff7a5c;
     --c-x-fold: #22302a;
     --c-x-ok: #6fd39f;
+    --unlit: var(--frame-unlit);
+    --side-dim: var(--frame-side-dim);
   }
 }
 
@@ -50,7 +54,9 @@
   --c-focus: #17211d;
   --c-decor: #c73b24;
   --c-x-fold: #dfe5dc;
-  --c-x-ok: #2f7d57;
+  --c-x-ok: #2b7651;
+  --unlit: var(--frame-unlit-light);
+  --side-dim: var(--frame-side-dim-light);
   color-scheme: light;
 }
 
@@ -68,5 +74,7 @@
   --c-decor: #ff7a5c;
   --c-x-fold: #22302a;
   --c-x-ok: #6fd39f;
+  --unlit: var(--frame-unlit);
+  --side-dim: var(--frame-side-dim);
   color-scheme: dark;
 }
