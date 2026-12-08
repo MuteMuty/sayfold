@@ -6,7 +6,7 @@
     "dev": "vite",
     "typecheck": "tsc -p . --noEmit && tsc -p src/server && tsc -p tests",
     "test": "tsc -p tests && node --test \"tests/unit/*.test.ts\"",
-    "build": "tsc -p . --noEmit && tsc -p src/server && vite build",
+    "build": "tsc -p . --noEmit && tsc -p src/server && vite build && vite build --config vite.404.config.ts",
     "preview": "vite preview",
     "playtest": "node tests/playtest.ts",
     "check": "node src/_bl/tools/check.mjs"

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://sayfold.brightloopapps.com/sitemap.xml

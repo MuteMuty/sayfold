@@ -558,7 +558,7 @@ await check("desktop", async () => {
     text: document.querySelector(".foot").textContent.replace(/\s+/g, " ").trim(),
     links: [...document.querySelectorAll(".foot a")].map((a) => [a.textContent, a.getAttribute("href")]),
   }));
-  assert.ok(foot.text.endsWith("Made by Erik Pahor at BrightLoop Lab. Source Privacy"), foot.text);
+  assert.ok(foot.text.endsWith("Made by Erik Pahor at BrightLoop Lab. Source · Privacy"), foot.text);
   assert.deepEqual(foot.links, [
     ["Erik Pahor", "https://github.com/MuteMuty"],
     ["BrightLoop Lab", "https://lab.brightloopapps.com/"],
@@ -830,7 +830,7 @@ for (const [size, viewport, mobile, scheme] of [["desktop", { width: 1280, heigh
     });
     assert.deepEqual(share, {
       canonical: "https://sayfold.brightloopapps.com/", type: "website", url: "https://sayfold.brightloopapps.com/", title: "Sayfold",
-      description: "Say an idea, get it as text, and send it to your own GitHub repo.", image: "https://sayfold.brightloopapps.com/og.png",
+      description: "Say an idea, get it as text, send it to your repo.", image: "https://sayfold.brightloopapps.com/og.png",
       width: "1200", height: "630", alt: share.alt, card: "summary_large_image", png: [1200, 630],
     });
     assert.match(share.alt, /^Sayfold: /);

@@ -8,7 +8,9 @@
   "routes": [{ "pattern": "sayfold.brightloopapps.com", "custom_domain": true }],
   "assets": {
     "directory": "./dist",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    // An address that's neither a file nor /api/listen gets the 404 page, with a 404.
+    "not_found_handling": "404-page"
   },
   // Workers AI, for Flux (src/server/config.ts). The account's free allowance is the hard limit.
   "ai": {

@@ -17,7 +17,7 @@ test("wrangler.jsonc: a TypeScript Worker that serves dist/ on workers.dev and o
   assert.match(config.main, /\.ts$/);
   assert.ok(existsSync(join(root, config.main)));
   assert.match(readFileSync(join(root, config.main), "utf8"), /export class Meter extends DurableObject/);
-  assert.deepEqual(config.assets, { directory: "./dist", binding: "ASSETS" });
+  assert.deepEqual(config.assets, { directory: "./dist", binding: "ASSETS", not_found_handling: "404-page" });
   assert.equal(config.workers_dev, true);
   assert.deepEqual(config.routes, [{ pattern: "sayfold.brightloopapps.com", custom_domain: true }], "exactly one route: the custom domain");
   assert.equal(config.route, undefined);
