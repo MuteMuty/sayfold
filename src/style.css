@@ -2,38 +2,31 @@
    and one warm signal colour for the record button and the live waveform. */
 
 :root {
-  --paper: #eef1ec;
-  --card: #f9fbf7;
-  --fold: #dfe5dc;
-  --ink: #17211d;
-  --ink-dim: #56645d;
-  --line: rgba(23, 33, 29, 0.14);
+  /* Colours with a role in the design system come from Sayfold's theme
+     (src/_bl/theme.css), which switches with the device's light/dark setting
+     just as this file does, and so do the fonts (--font-display, --font-body).
+     The waveform canvas reads --accent and --line-strong back as plain
+     strings, so --line-strong stays a plain rgba() colour here. */
+  --paper: var(--c-paper);
+  --card: var(--c-paper-2);
+  --fold: var(--c-x-fold);
+  --ink: var(--c-ink);
+  --ink-dim: var(--c-ink-2);
+  --line: var(--c-rule);
   --line-strong: rgba(23, 33, 29, 0.3);
-  --accent: #c73b24;
-  --on-accent: #ffffff;
-  --accent-soft: rgba(199, 59, 36, 0.14);
-  --ok: #2f7d57;
-  --focus: #17211d;
+  --accent: var(--c-action);
+  --on-accent: var(--c-on-action);
+  --accent-soft: color-mix(in srgb, var(--c-action) 14%, transparent);
+  --ok: var(--c-x-ok);
+  --focus: var(--c-focus);
   --radius: 16px;
-  --font-display: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #0f1714;
-    --card: #17211d;
-    --fold: #22302a;
-    --ink: #e4ece7;
-    --ink-dim: #9aaaa2;
-    --line: rgba(228, 236, 231, 0.14);
     --line-strong: rgba(228, 236, 231, 0.3);
-    --accent: #ff7a5c;
-    --on-accent: #1d0d08;
-    --accent-soft: rgba(255, 122, 92, 0.16);
-    --ok: #6fd39f;
-    --focus: #e4ece7;
+    --accent-soft: color-mix(in srgb, var(--c-action) 16%, transparent);
     color-scheme: dark;
   }
 }
@@ -189,8 +182,8 @@ body {
   height: calc(1.55em * 3);
   overflow: hidden;
   font: 1.02rem/1.55 var(--font-body);
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.1em);
-  mask-image: linear-gradient(to bottom, transparent, #000 1.1em);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--c-x-black) 1.1em);
+  mask-image: linear-gradient(to bottom, transparent, var(--c-x-black) 1.1em);
 }
 .live-text { margin: 0; color: var(--ink); overflow-wrap: anywhere; white-space: pre-line; }
 .live-text:empty::before { content: attr(data-hint); color: var(--ink-dim); }
