@@ -26,9 +26,10 @@
 // It always plays through the in-page stand-in, with a room's steady noise mixed in (LONG_SNR), as a phone
 // on a table hears it: the pauses then aren't digital silence, which is what made the speech model stop early.
 // First choice is Chromium's own fake capture device (--use-fake-device-for-media-stream with
-// --use-file-for-fake-audio-capture). On macOS, a browser started by an app without microphone
-// permission never answers getUserMedia, even for the fake device; the playtest then says so and
-// plays the same clip through an in-page stand-in for getUserMedia instead.
+// --use-file-for-fake-audio-capture). If it gives no answer, as on this Mac on 2026-11-19 (lab#89, cause not
+// found), the playtest says so and plays the same clip through an in-page stand-in for getUserMedia instead.
+// It isn't an unanswered permission prompt: --use-fake-ui-for-media-stream answers that, and without it
+// headless Brave refuses at once. PLAYTEST_MIC=silent acts as if there were no answer, to test the stand-in.
 //
 // Live text (lab#109): Sayfold's /api/listen/status and its /api/listen WebSocket are stand-ins here too
 // (Playwright routes), so nothing ever reaches the real Worker or Workers AI, whose free allowance the whole
@@ -47,6 +48,7 @@
 //        LAB_ANALYTICS_JS  the hub's built shared analytics script (default: the lab checkout's
 //                          hub/public/analytics/v1.js; build it there with `npm run bundle`)
 //        PLAYTEST_ONLY     run only the checks whose names start with this (e.g. "phone", "analytics")
+//        PLAYTEST_MIC      "silent": act as if the fake capture device never answers, to test the stand-in
 // Exit:  0 = pass, 1 = fail (reasons printed)
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -156,6 +158,7 @@ function inPageMic({ b64, snr }: { b64: string; snr?: number }) {
 
 const micMode = await (async () => {
   const ctx = await browser.newContext();
+  if (process.env.PLAYTEST_MIC === "silent") await ctx.addInitScript(() => { navigator.mediaDevices.getUserMedia = () => new Promise(() => {}); });
   const page = await ctx.newPage();
   await page.route(`${LAB}/**`, (r) => r.fulfill({ status: 204, headers: { "access-control-allow-origin": own } }));
   await page.goto(base);
