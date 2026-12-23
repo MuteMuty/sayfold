@@ -9,7 +9,8 @@
     "build": "tsc -p . --noEmit && tsc -p src/server && vite build && vite build --config vite.404.config.ts",
     "preview": "vite preview",
     "playtest": "node tests/playtest.ts",
-    "check": "node src/_bl/tools/check.mjs"
+    "check": "node src/_bl/tools/check.mjs",
+    "check:headers": "node scripts/check-headers.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2"

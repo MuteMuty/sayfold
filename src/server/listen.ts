@@ -1,5 +1,5 @@
 // The Worker's requests: the live-dictation WebSocket and its status (lab#109), and the page's own
-// static files for everything else. A recording's audio goes from the page to Workers AI's Flux model
+// static files for everything else, each with the site's Content-Security-Policy (lab#90). A recording's audio goes from the page to Workers AI's Flux model
 // and its text comes back; on each finished turn, the text so far goes to the correction model
 // (src/server/correct.ts) and the whole corrected text comes back. All of it passes through memory only:
 // the text so far lives in the session and is dropped when it ends. Nothing here logs, and nothing but the
@@ -15,6 +15,7 @@ import {
 import type { Added, Opened } from "./meter.ts";
 import { isQuotaRefusal } from "./quota.ts";
 import { correct } from "./correct.ts";
+import { CSP, CSP_HEADER } from "../csp.ts";
 
 export { isQuotaRefusal };
 
@@ -61,9 +62,20 @@ export interface Runtime {
 
 export async function handle(request: Request, rt: Runtime): Promise<Response> {
   const { pathname } = new URL(request.url);
-  if (pathname === STATUS_PATH) return status(request, rt);
-  if (pathname === LISTEN_PATH) return listen(request, rt);
-  return rt.assets.fetch(request);
+  if (pathname === STATUS_PATH) return withPolicy(await status(request, rt));
+  if (pathname === LISTEN_PATH) return withPolicy(await listen(request, rt));
+  return withPolicy(await rt.assets.fetch(request));
+}
+
+/**
+ * The site's Content-Security-Policy (src/csp.ts) on what the Worker answers: the page's files get it from
+ * dist/_headers, so a response that already has it is passed on as it is. The WebSocket's 101 is passed on too.
+ */
+function withPolicy(res: Response): Response {
+  if (res.status === 101 || res.headers.has(CSP_HEADER)) return res;
+  const out = new Response(res.body, res);
+  out.headers.set(CSP_HEADER, CSP);
+  return out;
 }
 
 const ipOf = (request: Request) => request.headers.get("cf-connecting-ip") ?? "";
