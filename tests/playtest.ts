@@ -937,7 +937,7 @@ for (const [size, viewport, mobile, scheme] of [["desktop", { width: 1280, heigh
 
     // The review works as before: the title follows the text, "- " lines become a task list, Copy and Send.
     await page.fill("#text", `${IDEA_LIVE}\n- milk\n- bread\n- eggs`);
-    assert.deepEqual(await page.$$eval("#preview li", (els) => els.map((e) => e.textContent)), ["Milk", "Bread", "Eggs"]);
+    assert.deepEqual(await page.$$eval("#preview li", (els) => els.map((e) => e.textContent)), ["milk", "bread", "eggs"]);
     await page.fill("#text", IDEA_LIVE);
     await page.evaluate(() => document.querySelector("#toast").classList.remove("show"));
     await press("#copy");
@@ -1668,22 +1668,22 @@ await check("task list", async () => {
     // Typed as "- " lines: the preview shows the items, and follows the text as it's edited.
     await page.fill("#text", "Groceries for the weekend.\n- milk\n- bread");
     assert.equal(await page.isVisible("#preview"), true, "no preview for a typed list");
-    assert.deepEqual(await items(), ["Milk", "Bread"]);
+    assert.deepEqual(await items(), ["milk", "bread"], "an item isn't shown as it was typed (lab#117)");
     assert.equal(await page.inputValue("#title"), "Groceries for the weekend");
     await page.locator("#text").evaluate((t: HTMLTextAreaElement) => t.setSelectionRange(t.value.length, t.value.length));
     await page.locator("#text").press("Enter");
     await page.locator("#text").pressSequentially("- eggs");
-    assert.deepEqual(await items(), ["Milk", "Bread", "Eggs"]);
+    assert.deepEqual(await items(), ["milk", "bread", "eggs"]);
     await page.locator("#text").press("Enter");
     await page.locator("#text").pressSequentially("- oat milk");
-    assert.deepEqual(await items(), ["Milk", "Bread", "Eggs", "Oat milk"]);
+    assert.deepEqual(await items(), ["milk", "bread", "eggs", "oat milk"]);
     assert.deepEqual(await paras(), ["Groceries for the weekend."]);
     await noSideScroll(page, label);
     await shots(page, `${size}-review-list`);
     await page.emulateMedia({ colorScheme: "light" });
 
     // Copy copies what Send sends: the title, a blank line, and the body with its task list.
-    const body = "Groceries for the weekend.\n\n- [ ] Milk\n- [ ] Bread\n- [ ] Eggs\n- [ ] Oat milk";
+    const body = "Groceries for the weekend.\n\n- [ ] milk\n- [ ] bread\n- [ ] eggs\n- [ ] oat milk";
     await page.evaluate(() => document.querySelector("#toast").classList.remove("show"));
     await press("#copy");
     await page.waitForFunction(() => document.querySelector("#toast").classList.contains("show"));

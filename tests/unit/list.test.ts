@@ -16,29 +16,38 @@ test("\"- \" lines become a task list, and the lines before and after it stay pa
 });
 
 test("the correction model's lists (Erik's clips c3 and c5) give the body and title they should", () => {
-  assert.equal(bodyFrom("Shopping list:\n- milk\n- bread\n- eggs\n- butter"), "Shopping list:\n\n- [ ] Milk\n- [ ] Bread\n- [ ] Eggs\n- [ ] Butter");
+  assert.equal(bodyFrom("Shopping list:\n- milk\n- bread\n- eggs\n- butter"), "Shopping list:\n\n- [ ] milk\n- [ ] bread\n- [ ] eggs\n- [ ] butter");
   assert.equal(titleFrom("Shopping list:\n- milk\n- bread\n- eggs\n- butter"), "Shopping list");
   assert.equal(bodyFrom("To do list:\n- Buy milk\n- Call mom"), "To do list:\n\n- [ ] Buy milk\n- [ ] Call mom");
   assert.equal(titleFrom("To do list:\n- Buy milk\n- Call mom"), "To do list");
   assert.equal(titleFrom("- Login\n- Sign up"), "Login", "a list with no heading takes its first item");
 });
 
-test("items are trimmed, lose a full stop or comma, start with a capital, and a typed task box isn't doubled", () => {
-  assert.equal(bodyFrom("-   oat milk.  \n  - bread,\n- [ ] eggs"), "- [ ] Oat milk\n- [ ] Bread\n- [ ] Eggs");
-  assert.deepEqual(blocksFrom("Groceries\n- milk\n- \n- bread"), [{ kind: "text", text: "Groceries" }, { kind: "list", items: ["Milk", "Bread"] }]);
+test("items are trimmed, lose a full stop or comma, and a typed task box isn't doubled", () => {
+  assert.equal(bodyFrom("-   oat milk.  \n  - bread,\n- [ ] eggs"), "- [ ] oat milk\n- [ ] bread\n- [ ] eggs");
+  assert.deepEqual(blocksFrom("Groceries\n- milk\n- \n- bread"), [{ kind: "text", text: "Groceries" }, { kind: "list", items: ["milk", "bread"] }]);
   assert.equal(blocksFrom("Groceries\n- "), null, "an empty item is no list");
+});
+
+test("lab#117: an item keeps the case it was written in, the same in the preview, the sent body and Copy", () => {
+  const text = "Order:\n- y\n- iOS\n- kg\n- Milk\n- 2 kg of flour";
+  const items = ["y", "iOS", "kg", "Milk", "2 kg of flour"];
+  assert.deepEqual(blocksFrom(text), [{ kind: "text", text: "Order:" }, { kind: "list", items }]);
+  const body = `Order:\n\n${items.map((i) => `- [ ] ${i}`).join("\n")}`;
+  assert.equal(bodyFrom(text), body);
+  assert.equal(copyNote("", text).text, body);
 });
 
 test("a bare \"- \" line, first or anywhere, is never the title or an empty task-list item: it's left out", () => {
   // Spoken (the correction model's reply) or typed: a line that is only "- " (or "-", or "- [ ]"), with or without words after.
   for (const [text, title, body] of [
     ["- \nBuy milk.", "Buy milk", "Buy milk."],
-    ["- \n- milk\n- bread", "Milk", "- [ ] Milk\n- [ ] Bread"],
+    ["- \n- milk\n- bread", "Milk", "- [ ] milk\n- [ ] bread"],
     ["-\nCall the bank. Then lunch.", "Call the bank", "Call the bank. Then lunch."],
-    ["  - [ ]  \nShopping list:\n- milk", "Shopping list", "Shopping list:\n\n- [ ] Milk"],
+    ["  - [ ]  \nShopping list:\n- milk", "Shopping list", "Shopping list:\n\n- [ ] milk"],
     ["Groceries\n- ", "Groceries", "Groceries"],
     ["Groceries\n-", "Groceries", "Groceries"],
-    ["Groceries\n- \n- milk\n- \n- bread\n- ", "Groceries", "Groceries\n\n- [ ] Milk\n- [ ] Bread"],
+    ["Groceries\n- \n- milk\n- \n- bread\n- ", "Groceries", "Groceries\n\n- [ ] milk\n- [ ] bread"],
     ["Weekend\n- \nat the cabin", "Weekend", "Weekend\nat the cabin"],
   ] as const) {
     assert.equal(titleFrom(text), title, JSON.stringify(text));
@@ -64,8 +73,8 @@ test("a list line with only punctuation (\"- .\", \"- ,\", \"- ...\") is a bare 
     assert.equal(copyNote("", mark).text, "", JSON.stringify(mark));
     for (const [text, title, body] of [
       [`${mark}\nBuy milk.`, "Buy milk", "Buy milk."],
-      [`Groceries\n${mark}\n- milk\n${mark}`, "Groceries", "Groceries\n\n- [ ] Milk"],
-      [`${mark}\n- milk\n- bread`, "Milk", "- [ ] Milk\n- [ ] Bread"],
+      [`Groceries\n${mark}\n- milk\n${mark}`, "Groceries", "Groceries\n\n- [ ] milk"],
+      [`${mark}\n- milk\n- bread`, "Milk", "- [ ] milk\n- [ ] bread"],
       [`Weekend\n${mark}\nat the cabin`, "Weekend", "Weekend\nat the cabin"],
     ] as const) {
       assert.equal(titleFrom(text), title, JSON.stringify(text));
@@ -74,7 +83,7 @@ test("a list line with only punctuation (\"- .\", \"- ,\", \"- ...\") is a bare 
     }
   }
   // An item with a letter or a digit in it is still an item.
-  assert.equal(bodyFrom("Dates:\n- 5.\n- e.g."), "Dates:\n\n- [ ] 5\n- [ ] E.g");
+  assert.equal(bodyFrom("Dates:\n- 5.\n- e.g."), "Dates:\n\n- [ ] 5\n- [ ] e.g");
 });
 
 test("only a dash and a space start an item: other dashes are just text", () => {
