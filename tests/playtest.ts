@@ -57,6 +57,8 @@ import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
+import { CSP } from "../src/csp.ts";
+import { checkHeaders } from "../scripts/check-headers.ts";
 
 const base = process.argv[2];
 if (!base) {
@@ -178,7 +180,7 @@ const micMode = await (async () => {
 })();
 
 // --- pages ---------------------------------------------------------------------------------
-type Seen = { url: string; method: string; size?: number; status?: number; headers?: Record<string, string>; body?: string };
+type Seen = { url: string; method: string; size?: number; status?: number; headers?: Record<string, string>; body?: string; csp?: string };
 
 /** What the stand-in GitHub answers for each step: "ok", an HTTP status, "rate" (403, none left) or "down" (no answer). */
 type GhAnswer = "ok" | number | "rate" | "down";
@@ -455,6 +457,7 @@ async function openPage(name: string, opts, { likes = "ok" as "ok" | "down", ini
     entry.status = r.status();
     const len = Number(r.headers()["content-length"]);
     entry.size = Number.isFinite(len) && len > 0 ? len : undefined;
+    entry.csp = r.headers()["content-security-policy"];
   });
   const page = await ctx.newPage();
   page.on("console", (m) => {
@@ -467,11 +470,21 @@ async function openPage(name: string, opts, { likes = "ok" as "ok" | "down", ini
     fail(`${name}: console error: ${m.text()}`);
   });
   page.on("pageerror", (e) => fail(`${name}: page error: ${e.message}`));
+  // The speech worker runs under its own policy, the header its script came with (lab#90): anything that
+  // policy refuses there (WebAssembly, a model file) shows as an error in the worker's console.
+  page.on("worker", (w) => w.on("console", (m) => m.type() === "error" && !quiet?.test(m.text()) && fail(`${name}: speech worker console error: ${m.text()}`)));
   await page.goto(base, { waitUntil: "load" });
   return { ctx, page, seen, gh, server };
 }
 
 const state = (page) => page.evaluate(() => window.__sayfold.state());
+
+/** The speech worker's script came with the site's policy as a header (lab#90): a meta tag doesn't reach a worker. */
+function assertWorkerPolicy(seen: Seen[], label: string) {
+  const scripts = seen.filter((s) => /\/assets\/worker-[\w-]+\.js$/.test(s.url));
+  assert.ok(scripts.length > 0, `${label}: the speech worker's script was never fetched`);
+  for (const w of scripts) assert.equal(w.csp, CSP, `${label}: ${w.url} came without the policy header`);
+}
 const waitState = (page, wanted: string[], timeout = 15000) =>
   page.waitForFunction((w) => w.includes(window.__sayfold.state()), wanted, { timeout });
 const shot = async (page, name: string) => page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
@@ -609,6 +622,7 @@ await check("desktop", async () => {
   assert.equal(await page.evaluate(() => document.activeElement.id), "text");
   const backend = await page.evaluate(() => window.__sayfold.backend());
   assert.ok(backend === "webgpu" || backend === "wasm", backend);
+  assertWorkerPolicy(seen, "desktop");
   console.log(`desktop: "${text}" (${backend}, ${coldMs} ms from Stop on a cold load)`);
   await shots(page, "desktop-review");
   await page.emulateMedia({ colorScheme: "dark" });
@@ -712,6 +726,7 @@ await check("desktop, CPU", async () => {
   const wasm = modelRequests(seen).filter((s) => s.url.endsWith(".wasm")).map((s) => new URL(s.url).pathname);
   assert.equal(wasm.length, 1, wasm.join(", "));
   assert.match(wasm[0], /\/ort-wasm-simd-threaded-[\w-]+\.wasm$/, "not the plain WebAssembly runtime");
+  assertWorkerPolicy(seen, "desktop, CPU");
   console.log(`desktop, CPU: "${await page.inputValue("#text")}" (wasm, ${wasm[0]})`);
   await ctx.close();
 });
@@ -1216,6 +1231,11 @@ await check("content security policy", async () => {
   });
   const csp = await page.getAttribute('meta[http-equiv="Content-Security-Policy"]', "content");
   assert.ok(csp, "no Content-Security-Policy in the built page");
+  assert.equal(csp, CSP, "the page's meta tag isn't src/csp.ts's policy");
+  // The same policy as a header, on the page, the speech worker's script, an unknown address and the listen
+  // status (scripts/check-headers.ts, which the director also runs against the live site after a deploy).
+  const headers = await checkHeaders(base);
+  assert.ok(headers.ok, headers.results.filter((r) => r.problem).map((r) => `${r.path}: ${r.problem}`).join("; "));
   assert.match(csp, /(^|; )connect-src 'self' wss:\/\/sayfold\.brightloopapps\.com wss:\/\/sayfold\.erko-erka1\.workers\.dev https:\/\/api\.github\.com https:\/\/lab\.brightloopapps\.com https:\/\/eu\.i\.posthog\.com(;|$)/, csp);
   // A request anywhere else is refused by the browser itself.
   const refused = await page.evaluate(() => new Promise<string>((done) => {
