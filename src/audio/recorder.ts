@@ -5,6 +5,12 @@ import workletUrl from "./capture.worklet.ts?worker&url";
 import { capReached, cappedFrames } from "../core/time.ts";
 import { toMono } from "../core/resample.ts";
 
+/** What the capture worklet sends: a batch of samples for each channel, and after "stop", that it was the last. */
+export type FromCapture = { channels: Float32Array[] } | { done: true };
+
+/** How long to wait for the worklet's last batch. It takes a few ms; this is for an audio thread that has died. */
+const LAST_BATCH_MS = 500;
+
 export interface Recording {
   /** Mono, at the microphone's rate (the speech worker brings it to 16 kHz). */
   samples: Float32Array;
@@ -15,7 +21,10 @@ export interface Recording {
 export class Recorder {
   private chunks: Float32Array[] = [];
   private frames = 0;
-  private stopped = false;
+  private stopping = false;
+  private flushed!: () => void;
+  /** Settles once the worklet has sent its last batch. */
+  private readonly lastBatch = new Promise<void>((resolve) => (this.flushed = resolve));
   private readonly level = new Float32Array(1024);
 
   private readonly ctx: AudioContext;
@@ -30,13 +39,13 @@ export class Recorder {
     this.stream = stream;
     this.analyser = analyser;
     this.node = node;
-    node.port.onmessage = (e: MessageEvent<{ channels: Float32Array[] }>) => {
-      if (this.stopped) return;
+    node.port.onmessage = (e: MessageEvent<FromCapture>) => {
+      if ("done" in e.data) return this.flushed();
       const mono = toMono(e.data.channels);
       this.chunks.push(mono);
       this.frames += mono.length;
       onAudio?.(mono, ctx.sampleRate);
-      if (capReached(this.frames, ctx.sampleRate)) onCap();
+      if (!this.stopping && capReached(this.frames, ctx.sampleRate)) onCap();
     };
   }
 
@@ -85,9 +94,11 @@ export class Recorder {
     return Math.min(1, Math.sqrt(sum / this.level.length) * 4);
   }
 
-  /** Stop, release the microphone, and return the recording in one channel. */
+  /** Stop, take the worklet's last batch, release the microphone, and return the recording in one channel. */
   async stop(): Promise<Recording> {
-    this.stopped = true;
+    this.stopping = true;
+    this.node.port.postMessage("stop");
+    await Promise.race([this.lastBatch, new Promise((late) => setTimeout(late, LAST_BATCH_MS))]);
     this.node.port.onmessage = null;
     for (const t of this.stream.getTracks()) t.stop();
     const rate = this.ctx.sampleRate;

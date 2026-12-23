@@ -1,7 +1,8 @@
 // Runs on the audio thread: hands the microphone's raw samples to the page in batches of about
-// 85 ms (4096 frames), one Float32Array per channel. Nothing is kept here.
+// 85 ms (4096 frames), one Float32Array per channel. Told "stop", it hands over the frames left since the last
+// batch, then says it's done, so the end of the last word is never lost. Nothing is kept here.
+import type { FromCapture } from "./recorder.ts";
 
-declare const sampleRate: number;
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
 }
@@ -12,8 +13,19 @@ const BATCH = 4096;
 class Capture extends AudioWorkletProcessor {
   private parts: Float32Array[][] = [];
   private frames = 0;
+  private stopped = false;
+
+  constructor() {
+    super();
+    this.port.onmessage = () => {
+      this.stopped = true;
+      if (this.frames > 0) this.flush();
+      this.port.postMessage({ done: true } satisfies FromCapture);
+    };
+  }
 
   process(inputs: Float32Array[][]): boolean {
+    if (this.stopped) return false;
     const input = inputs[0];
     if (input && input.length > 0) {
       this.parts.push(input.map((ch) => ch.slice()));
@@ -31,7 +43,7 @@ class Capture extends AudioWorkletProcessor {
       for (let c = 0; c < channels; c++) out[c]!.set(part[c] ?? part[0]!, at);
       at += part[0]!.length;
     }
-    this.port.postMessage({ channels: out, sampleRate }, out.map((c) => c.buffer));
+    this.port.postMessage({ channels: out } satisfies FromCapture, out.map((c) => c.buffer));
     this.parts = [];
     this.frames = 0;
   }
