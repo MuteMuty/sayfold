@@ -1142,6 +1142,43 @@ await check("live fallback, part way", async () => {
   await ctx.close();
 });
 
+// --- the line under the button agrees with the fallback's note (lab#125) -----------------------------------------
+// Live text that stops before any audio was sent: this recording stays on the device, and the line says so until its
+// text is ready. Once audio was sent, the line keeps saying it was. Before the next recording it's about that one.
+for (const [size, viewport, mobile] of [["desktop", { width: 1280, height: 900 }, false], ["phone", { width: 390, height: 844 }, true]] as const) {
+  for (const sent of [false, true]) {
+    const label = `promise line, ${sent ? "sent" : "nothing sent"}, ${size}`;
+    await check(label, async () => {
+      const { ctx, page } = await openPage(label, { viewport, isMobile: mobile, hasTouch: mobile, colorScheme: "light" }, {
+        live: { status: "available", socket: sent ? { pause: "error" } : "none" },
+        quiet: /WebSocket connection to .* failed/,
+      });
+      const press = () => (mobile ? page.locator("#rec").tap() : page.locator("#rec").click());
+      await page.waitForFunction(() => window.__sayfold.live().on === true, null, { timeout: 5000 });
+      assert.equal(await promiseText(page), PROMISE_LIVE, "before recording");
+      await press();
+      await waitState(page, ["recording"], 10000);
+      await page.waitForSelector("#live-note:not([hidden])", { timeout: 8000 });
+      const rest = sent ? "the rest is" : "it's";
+      assert.equal(await page.textContent("#live-note"), `Live text isn't working right now, so ${rest} turned into text on this device.`);
+      const during = sent ? PROMISE_LIVE : PROMISE_OFF;
+      assert.equal(await promiseText(page), during, "while recording, after the fallback");
+      assert.equal(await page.isVisible("#promise"), true);
+      await noSideScroll(page, label);
+      await shot(page, `${size}-recording-fallback-${sent ? "sent" : "unsent"}-light`);
+      await page.waitForTimeout(sent ? 2500 : 5000);
+      await press();
+      const [now, line] = await page.evaluate(() => [window.__sayfold.state(), document.querySelector("#promise").textContent.trim()]);
+      if (now === "working") assert.equal(line, during, "while its text is being made");
+      await waitState(page, ["review", "problem"], 180000);
+      assert.equal(await state(page), "review", await page.textContent("#problem-title"));
+      assert.equal((await liveState(page)).sent, sent);
+      assert.equal(await promiseText(page), PROMISE_LIVE, "in the review, where the next recording would be live again");
+      await ctx.close();
+    });
+  }
+}
+
 // --- a fallback that says how much it took, where a word is said twice: the in-browser model keeps both -----------
 await check("live fallback, a word said twice", async () => {
   const { ctx, page, server } = await openPage("live fallback, a word said twice", { viewport: { width: 1280, height: 900 }, colorScheme: "light" }, {
