@@ -9,6 +9,7 @@
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
+import { inPageMic } from "./mic.ts";
 
 const args = process.argv.slice(2);
 const base = args.shift();
@@ -19,36 +20,6 @@ const clips = args.filter((a, i) => !a.startsWith("--") && (snrAt < 0 || i !== s
 if (!base || !clips.length) {
   console.error("usage: node scripts/transcribe.ts <baseUrl> [--cpu] [--snr <dB>] <clip.wav>...");
   process.exit(2);
-}
-
-/** Plays a clip into a MediaStream in place of getUserMedia, with a room's seeded noise when `snr` is given. */
-function inPageMic({ b64, snr }: { b64: string; snr?: number }) {
-  navigator.mediaDevices.getUserMedia = async () => {
-    const ctx = new AudioContext({ sampleRate: 48000 });
-    const buf = await ctx.decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer);
-    if (snr !== undefined) {
-      const x = buf.getChannelData(0);
-      const noise = new Float32Array(x.length);
-      let seed = 11, b0 = 0, b1 = 0, b2 = 0, speech = 0, room = 0;
-      for (let i = 0; i < x.length; i++) {
-        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-        const w = seed / 0x7fffffff - 0.5;
-        b0 = 0.99765 * b0 + w * 0.099; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0527;
-        noise[i] = b0 + b1 + b2 + w * 0.1848;
-        speech += x[i] * x[i];
-        room += noise[i] * noise[i];
-      }
-      const k = Math.sqrt(speech / room / 10 ** (snr / 10));
-      for (let i = 0; i < x.length; i++) x[i] += noise[i] * k;
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const dest = ctx.createMediaStreamDestination();
-    src.connect(dest);
-    await ctx.resume();
-    src.start();
-    return dest.stream;
-  };
 }
 
 const flags = ["--autoplay-policy=no-user-gesture-required", "--enable-unsafe-webgpu"];
