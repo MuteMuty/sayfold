@@ -14,7 +14,7 @@ import { LoadProgress, megabytes } from "./core/progress.ts";
 import { MODEL } from "./stt/model.ts";
 import { Likes, likeLabel, likesHere, shortCount } from "./core/likes.ts";
 import { loadAnalytics, track } from "./analytics.ts";
-import { EVENTS, playEvents, PROJECT, type Backend, type Finisher } from "./analytics-events.ts";
+import { EVENTS, playEvents, PROJECT, type Finisher } from "./analytics-events.ts";
 import { LiveSession, fallbackNote, joinText, listenUrl, liveStatus, promiseLine, type LiveEnd, type Part, type SocketLike } from "./core/live.ts";
 import { separator } from "./listen/protocol.ts";
 import { StreamResampler } from "./core/resample.ts";
@@ -103,7 +103,6 @@ retryBtn.addEventListener("click", () => {
 
 // --- the speech model ------------------------------------------------------------------------
 const progress = new LoadProgress(MODEL.bytes);
-let backend: Backend | null = null;
 
 function showLoad() {
   if (speech.ready) return;
@@ -122,8 +121,7 @@ const speech = new Speech({
     else progress.update(file, loaded, total);
     if (state === "working") showLoad();
   },
-  ready(b) {
-    backend = b;
+  ready() {
     if (state === "working") showTranscribing();
   },
   part(done, of) {
@@ -150,7 +148,7 @@ function onDevice(): string {
 // --- live text (lab#109) -----------------------------------------------------------------------
 // When Sayfold's server takes recordings, the microphone streams to it and the words show while the visitor
 // talks (core/live.ts). Whenever it can't be used, the in-browser model does the work, from where the live
-// text stopped. The model is fetched only then: a live recording never waits for its 45 MB, and a recording
+// text stopped. The model is fetched only then: a live recording never waits for its 40 MB, and a recording
 // that falls back part way starts loading it at once, while the visitor is still talking.
 const promise = $("#promise");
 const liveTextEl = $("#live-text");
@@ -310,9 +308,8 @@ async function transcribe() {
     const rest = rec.samples.slice(Math.round(from * rec.rate));
     localSeconds = rest.length / rec.rate;
     const result = await speech.transcribe(rest, rec.rate);
-    backend = result.backend;
     const text = cut ? dropStutter(result.text) : result.text;
-    finish(rec, joinText(heard, text, liveEnd?.exact ?? false), result.backend, result.gaps || cut);
+    finish(rec, joinText(heard, text, liveEnd?.exact ?? false), "wasm", result.gaps || cut);
   } catch (e) {
     console.warn("Sayfold: transcription failed:", e);
     // The recording stays, so Try again doesn't need a new one.
@@ -779,14 +776,13 @@ loadAnalytics(PROJECT, EVENTS);
 declare global {
   interface Window {
     __sayfold?: {
-      state(): State; backend(): Backend | null; seconds(): number | null; modelReady(): boolean; connected(): boolean;
+      state(): State; seconds(): number | null; modelReady(): boolean; connected(): boolean;
       live(): { on: boolean | null; reason: string | null; from: number | null; exact: boolean | null; sent: boolean; localSeconds: number | null; by: Finisher | null };
     };
   }
 }
 window.__sayfold = {
   state: () => state,
-  backend: () => backend,
   seconds: () => last?.seconds ?? null,
   modelReady: () => speech.ready,
   connected: () => link.current !== null,
