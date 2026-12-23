@@ -137,10 +137,10 @@ class Session {
   private budgetBytes = 0;
   private budgetReason: FallbackReason = "session-limit";
   private sentBytes = 0;
-  /** When Flux was opened (null until it is), the last audio came and the session ended (Date.now()). */
+  /** When Flux was opened (null until it is), the last audio came, and Flux closed (Date.now()). */
   private openedAt: number | null = null;
   private lastAudioAt = 0;
-  private endedAt: number | null = null;
+  private fluxClosedAt: number | null = null;
   /** Seconds already sent to the counter. */
   private counted = 0;
   private reports: Promise<void> = Promise.resolve();
@@ -183,7 +183,12 @@ class Session {
     flux.accept();
     flux.binaryType = "arraybuffer";
     flux.addEventListener("message", (e) => this.fromFlux(e.data));
-    flux.addEventListener("close", () => (this.state === "draining" || this.state === "settling" ? this.settle() : this.end("error")));
+    flux.addEventListener("close", () => {
+      // The time connected stops here: waiting for a correction after it isn't speech time.
+      this.fluxClosedAt ??= Date.now();
+      if (this.state === "draining" || this.state === "settling") this.settle();
+      else this.end("error");
+    });
     flux.addEventListener("error", () => this.end("error"));
     this.client.addEventListener("message", (e) => this.fromClient(e.data));
     this.client.addEventListener("close", () => this.end());
@@ -195,9 +200,9 @@ class Session {
     this.ticker = setInterval(() => this.tick(), REPORT_EVERY_SECONDS * 1000);
   }
 
-  /** The seconds this recording has used: its audio, or its time connected, whichever is more. */
+  /** The seconds this recording has used: its audio, or its time connected to Flux, whichever is more. */
   private used(): number {
-    const connected = this.openedAt === null ? 0 : ((this.endedAt ?? Date.now()) - this.openedAt) / 1000;
+    const connected = this.openedAt === null ? 0 : ((this.fluxClosedAt ?? Date.now()) - this.openedAt) / 1000;
     return Math.max(this.sentBytes / BYTES_PER_SECOND, connected);
   }
 
@@ -349,7 +354,7 @@ class Session {
   private end(reason: FallbackReason | null = this.reason, code = 1000, why = reason ? "fallback" : "done"): void {
     if (this.state === "closed") return;
     this.state = "closed";
-    this.endedAt = Date.now();
+    this.fluxClosedAt ??= Date.now(); // Closed below, if it hasn't closed itself.
     this.doc = "";
     if (this.timer !== null) clearTimeout(this.timer);
     if (this.ticker !== null) clearInterval(this.ticker);
