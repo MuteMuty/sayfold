@@ -169,15 +169,17 @@ let liveEnd: LiveEnd | null = null;
 let liveScratched = false;
 /** Whether audio of the recording on screen went to the server: until the next one starts, the line says so. */
 let liveSent = false;
+/** Whether the recording under way lost its live text before any audio went out: until its text is ready, it stays on this device. */
+let liveUnsent = false;
 /** Seconds of the last recording given to the in-browser model, for the playtest. */
 let localSeconds: number | null = null;
 let finishedBy: Finisher | null = null;
 /** A recording the in-browser model takes over with less than this left needs no model: no word fits in it. */
 const MIN_REST = 0.3;
 
-/** What happens to what you say, said before you record. */
+/** What happens to what you say, said before you record, and kept true of the recording under way. */
 function renderPromise() {
-  promise.textContent = promiseLine(liveOn, liveSent);
+  promise.textContent = promiseLine(liveUnsent ? false : liveOn, liveSent);
 }
 
 /** The running text: the corrected text so far (a spoken list on lines of its own), then the turn being spoken, lighter. */
@@ -200,6 +202,9 @@ function openLive() {
       if (session === s) {
         liveNote.textContent = fallbackNote(end.reason!, (end.from ?? 0) > 0, s.sentAudio);
         liveNote.hidden = false;
+        // The line under the button agrees with the note: none of this recording was sent, so it stays here.
+        liveUnsent = !s.sentAudio;
+        if (liveUnsent) renderPromise();
       }
     },
   });
@@ -242,7 +247,7 @@ async function start() {
   liveEnd = null;
   liveScratched = false;
   // A new recording: the line is about this one now, which stays on this device unless it's live.
-  liveSent = false;
+  liveSent = liveUnsent = false;
   renderPromise();
   localSeconds = null;
   finishedBy = null;
@@ -320,6 +325,9 @@ async function transcribe() {
 }
 
 function finish(rec: Recording, text: string, by: Finisher, gaps: boolean) {
+  // From here the line is about the next recording, unless this one was sent.
+  liveUnsent = false;
+  renderPromise();
   // Nothing at all: silence, unless words were heard and spoken edits took them all back. Then it's an empty
   // review that says so, never the microphone message.
   if (!text.trim() && !liveScratched) {
