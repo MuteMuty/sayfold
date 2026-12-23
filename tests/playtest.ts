@@ -62,6 +62,7 @@ import assert from "node:assert/strict";
 import { CSP, META_CSP } from "../src/csp.ts";
 import { checkHeaders } from "../scripts/check-headers.ts";
 import { inPageMic } from "../scripts/mic.ts";
+import { titleFrom } from "../src/core/title.ts";
 
 const base = process.argv[2];
 if (!base) {
@@ -115,7 +116,8 @@ async function check(name: string, fn: () => Promise<void>) {
   try {
     await fn();
   } catch (e) {
-    fail(`${name}: ${String(e.message).split("\n")[0]}`);
+    // All of it: node's assertion messages say what differed on the lines after the first.
+    fail(`${name}: ${String(e.message).trim().replaceAll("\n", "\n      ")}`);
   }
 }
 
@@ -456,6 +458,14 @@ async function openPage(name: string, opts, { likes = "ok" as "ok" | "down", ini
 
 const state = (page) => page.evaluate(() => window.__sayfold.state());
 
+/** The title the clip's transcript should get. The in-browser model writes it with commas on one run and without on
+ *  another (lab#114), and the title rule goes by them, so it's either "New idea" or the whole sentence (lab#113). */
+function titleOf(said: string): string {
+  const title = titleFrom(said);
+  assert.match(title, /\bidea\b/i, `the title of "${said}"`);
+  return title;
+}
+
 /** The speech worker's script came with the site's policy as a header (lab#90): a meta tag doesn't reach a worker. */
 function assertWorkerPolicy(seen: Seen[], label: string) {
   const scripts = seen.filter((s) => /\/assets\/worker-[\w-]+\.js$/.test(s.url));
@@ -592,7 +602,7 @@ await check("desktop", async () => {
   // The review: the words that were said, a title from the first line, the cursor in the text.
   const text = await page.inputValue("#text");
   for (const w of EXPECTED_WORDS) assert.ok(text.toLowerCase().includes(w), `"${w}" missing from "${text}"`);
-  assert.equal(await page.inputValue("#title"), "New idea");
+  assert.equal(await page.inputValue("#title"), titleOf(text));
   assert.equal(await page.isVisible("#missing"), false, "says part may be missing from a short clip that came through");
   assert.equal(await page.getAttribute("#text", "aria-describedby"), "text-hint");
   assert.match(await page.textContent("#text-hint"), /Lines that start with “- ” are sent as a task list/);
@@ -1349,7 +1359,7 @@ await check("send", async () => {
   // Send: the issue has the title, the transcript as its body, and the chosen labels.
   await page.keyboard.press("Enter");
   await waitState(page, ["sent"], 5000);
-  assert.deepEqual(gh.issues, [{ title: "New idea", body: said.trim(), labels: ["idea", "later"] }]);
+  assert.deepEqual(gh.issues, [{ title: titleOf(said), body: said.trim(), labels: ["idea", "later"] }]);
   assert.equal(await page.getAttribute("#sent-link", "href"), `https://github.com/${REPO}/issues/42`);
   assert.equal(await page.textContent("#sent-link"), `issue #42 in ${REPO}`);
   assert.equal(await focused(page), "next");
@@ -1485,7 +1495,7 @@ await check("send, phone", async () => {
   gh.issue = "ok";
   await page.locator("#send").tap();
   await waitState(page, ["sent"], 5000);
-  assert.deepEqual(gh.issues, [{ title: "New idea", body: said.trim(), labels: ["idea"] }]);
+  assert.deepEqual(gh.issues, [{ title: titleOf(said), body: said.trim(), labels: ["idea"] }]);
   await noSideScroll(page, "phone sent");
   await shots(page, "phone-sent");
 
