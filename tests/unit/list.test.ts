@@ -141,47 +141,77 @@ test("fuzz: any text without a \"- \" item line, or an empty one, is sent byte f
 
 // --- long pasted text: everything that runs on each keystroke stays linear -----------------------------
 
-test("50,000 spaces, dots, commas or the like format in well under 100 ms", () => {
-  const n = 50000;
-  const inputs = [
-    " ".repeat(n),
-    ".".repeat(n),
-    `a${" ".repeat(n)}b`,
-    `a${".".repeat(n)}b`,
-    `List. ${".".repeat(n)}x`,
-    `List. a${" ".repeat(n)}.x`,
-    `Ideas${" ".repeat(n)}, list: milk`,
-    `Ideas,${" ".repeat(n)}x list: milk`,
-    `List, milk${",".repeat(n)}x`,
-    `List, milk${", ".repeat(n / 2)}x`,
-    `List, a${" ".repeat(n)}and list`,
-    `List, ${"and ".repeat(n / 4)}x`,
-    `${"list ".repeat(n / 5)}`,
-    `${"list, ".repeat(n / 6)}`,
-    `${"list. ".repeat(n / 6)}`,
-    `${"end list, ".repeat(n / 10)}`,
-    `${"- ".repeat(n / 2)}x`,
-    `List\n-${" ".repeat(n)}x`,
-    `List\n-${" ".repeat(n)}\nx`,
-    `${"-\n".repeat(n / 2)}x`,
-    `${"- [ ]\n".repeat(n / 6)}x`,
-    `List\n-${" ".repeat(n)}.`,
-    `List\n- ${".".repeat(n)}`,
-    `${"- .\n".repeat(n / 4)}x`,
-    `${" ".repeat(n)}- ${" ".repeat(n)}.`,
-    `${"!?".repeat(n / 2)}x`,
-    "\n".repeat(n),
-    `a${"\t \n".repeat(n / 3)}b`,
-    `${"…".repeat(n)}x`,
-  ];
-  for (const text of inputs) {
-    const t0 = performance.now();
-    bodyFrom(text);
-    blocksFrom(text);
-    const title = titleFrom(text);
-    copyNote(title, text);
-    copyNote(text, text);
-    const ms = performance.now() - t0;
-    assert.ok(ms < 100, `${ms.toFixed(0)} ms for ${JSON.stringify(text.slice(0, 20))}… (${text.length} characters)`);
+/** Everything that runs on a keystroke, for one text. */
+function format(text: string): void {
+  bodyFrom(text);
+  blocksFrom(text);
+  const title = titleFrom(text);
+  copyNote(title, text);
+  copyNote(text, text);
+}
+
+/** Long runs of one thing, `n` characters or so. */
+const longTexts = (n: number) => [
+  " ".repeat(n),
+  ".".repeat(n),
+  `a${" ".repeat(n)}b`,
+  `a${".".repeat(n)}b`,
+  `List. ${".".repeat(n)}x`,
+  `List. a${" ".repeat(n)}.x`,
+  `Ideas${" ".repeat(n)}, list: milk`,
+  `Ideas,${" ".repeat(n)}x list: milk`,
+  `List, milk${",".repeat(n)}x`,
+  `List, milk${", ".repeat(n / 2)}x`,
+  `List, a${" ".repeat(n)}and list`,
+  `List, ${"and ".repeat(n / 4)}x`,
+  `${"list ".repeat(n / 5)}`,
+  `${"list, ".repeat(n / 6)}`,
+  `${"list. ".repeat(n / 6)}`,
+  `${"end list, ".repeat(n / 10)}`,
+  `${"- ".repeat(n / 2)}x`,
+  `List\n-${" ".repeat(n)}x`,
+  `List\n-${" ".repeat(n)}\nx`,
+  `${"-\n".repeat(n / 2)}x`,
+  `${"- [ ]\n".repeat(n / 6)}x`,
+  `List\n-${" ".repeat(n)}.`,
+  `List\n- ${".".repeat(n)}`,
+  `${"- .\n".repeat(n / 4)}x`,
+  `${" ".repeat(n)}- ${" ".repeat(n)}.`,
+  `${"!?".repeat(n / 2)}x`,
+  "\n".repeat(n),
+  `a${"\t \n".repeat(n / 3)}b`,
+  `${"…".repeat(n)}x`,
+];
+
+/**
+ * Whether the time `run` takes grows with the input's length, not its square: 8 times the text takes about 8 times as
+ * long, and 64 times when it's quadratic. In processor time, which other programs' work isn't part of, and the best
+ * of a few tries, so a busy machine can't fail it. Under 2 ms is too short to compare.
+ */
+function linear(run: (text: string) => void, short: string, long: string): boolean {
+  const cpu = (text: string) => {
+    const from = process.cpuUsage();
+    run(text);
+    const { user, system } = process.cpuUsage(from);
+    return (user + system) / 1000;
+  };
+  let [a, b] = [Infinity, Infinity];
+  for (let i = 0; i < 5; i++) {
+    a = Math.min(a, cpu(short));
+    b = Math.min(b, cpu(long));
+    if (b < 24 * Math.max(a, 2)) return true;
   }
+  return false;
+}
+
+test("50,000 spaces, dots, commas or the like format in time that grows with their length, not its square", () => {
+  const short = longTexts(50000 / 8);
+  for (const [i, text] of longTexts(50000).entries()) {
+    assert.ok(linear(format, short[i]!, text), `quadratic for ${JSON.stringify(text.slice(0, 20))}… (${text.length} characters)`);
+  }
+});
+
+test("that check does catch a quadratic pattern", () => {
+  const [short, long] = [1500, 12000].map((n) => `a${" ".repeat(n)}b`);
+  assert.equal(linear((t) => void t.replace(/\s+$/, ""), short!, long!), false);
 });
