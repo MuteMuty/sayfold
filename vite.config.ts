@@ -4,13 +4,13 @@ import { statSync } from "node:fs";
 import { CSP, CSP_HEADER } from "./src/csp.ts";
 import { csp } from "./vite.csp.ts";
 
-const ortWasm = (name: string) => statSync(fileURLToPath(new URL(`./node_modules/onnxruntime-web/dist/${name}`, import.meta.url))).size;
+const ortWasm = fileURLToPath(new URL("./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm", import.meta.url));
 
 export default defineConfig({
   build: { target: "es2022", outDir: "dist", emptyOutDir: true },
   worker: { format: "es" },
-  // The onnxruntime .wasm sizes, so the model's progress bar can count the runtime too (src/stt/ort.ts).
-  define: { __ORT_BYTES__: JSON.stringify({ jspi: ortWasm("ort-wasm-simd-threaded.jspi.wasm"), cpu: ortWasm("ort-wasm-simd-threaded.wasm") }) },
+  // The onnxruntime .wasm's size, so the model's progress bar can count the runtime too (src/stt/ort.ts).
+  define: { __ORT_BYTES__: JSON.stringify(statSync(ortWasm).size) },
   resolve: {
     // See src/stt/ort.ts: transformers.js gets an onnxruntime build whose files fit the static-file limit.
     alias: [{ find: /^onnxruntime-web\/webgpu$/, replacement: fileURLToPath(new URL("./src/stt/ort.ts", import.meta.url)) }],

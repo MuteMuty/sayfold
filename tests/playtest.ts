@@ -122,7 +122,7 @@ async function check(name: string, fn: () => Promise<void>) {
 const FAKE_DEVICE = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${WAV}%noloop`];
 /** The browser, with Chromium's fake capture device playing the clip, or without it. */
 const launch = (fakeDevice: boolean, extra: string[] = []) => {
-  const args = [...(fakeDevice ? FAKE_DEVICE : []), "--autoplay-policy=no-user-gesture-required", "--enable-unsafe-webgpu", ...extra];
+  const args = [...(fakeDevice ? FAKE_DEVICE : []), "--autoplay-policy=no-user-gesture-required", ...extra];
   return chromium.launch({ executablePath: browserPath, args }).catch(() => chromium.launch({ args }));
 };
 let browser = await launch(true);
@@ -598,10 +598,8 @@ await check("desktop", async () => {
   assert.match(await page.textContent("#text-hint"), /Lines that start with “- ” are sent as a task list/);
   assert.equal(await page.isVisible("#preview"), false, "a list preview shows for text without a list");
   assert.equal(await page.evaluate(() => document.activeElement.id), "text");
-  const backend = await page.evaluate(() => window.__sayfold.backend());
-  assert.ok(backend === "webgpu" || backend === "wasm", backend);
   assertWorkerPolicy(seen, "desktop");
-  console.log(`desktop: "${text}" (${backend}, ${coldMs} ms from Stop on a cold load)`);
+  console.log(`desktop: "${text}" (${coldMs} ms from Stop on a cold load)`);
   await shots(page, "desktop-review");
   await page.emulateMedia({ colorScheme: "dark" });
 
@@ -610,7 +608,10 @@ await check("desktop", async () => {
   const onnx = files.filter((s) => s.url.endsWith(".onnx"));
   assert.equal(onnx.length, 2, `onnx requests: ${onnx.map((s) => s.url).join(", ")}`);
   assert.equal(new Set(files.map((s) => s.url)).size, files.length, "a model file was fetched twice");
-  assert.equal(files.filter((s) => s.url.endsWith(".wasm")).length, 1, "one runtime .wasm");
+  // The runtime is the plain WebAssembly build, on the CPU: the model is several times slower on WebGPU (lab#99).
+  const wasm = files.filter((s) => s.url.endsWith(".wasm")).map((s) => new URL(s.url).pathname);
+  assert.equal(wasm.length, 1, `one runtime .wasm: ${wasm.join(", ")}`);
+  assert.match(wasm[0], /\/ort-wasm-simd-threaded-[\w-]+\.wasm$/, "not the plain WebAssembly runtime");
   for (const f of files) {
     assert.equal(f.status, 200, `${f.url}: ${f.status}`);
     if (f.size !== undefined) assert.ok(f.size <= MAX_FILE, `${f.url} is ${f.size} bytes`);
@@ -684,57 +685,21 @@ await check("desktop, later visit", async () => {
   await desktopCtx.close();
 });
 
-// --- a browser without WebAssembly JSPI (Safari, Firefox): the plain runtime, on the CPU -------------------
-// The speech worker is served with WebAssembly.Suspending removed, so Sayfold picks onnxruntime's plain
-// WebAssembly build, as it does where JSPI doesn't exist.
-await check("desktop, CPU", async () => {
-  const { ctx, page, seen } = await openPage("desktop, CPU", { viewport: { width: 1280, height: 900 }, colorScheme: "light" });
-  let patched = 0;
-  await ctx.route(/\/assets\/worker-[^/]+\.js$/, async (route) => {
-    const res = await route.fetch();
-    patched++;
-    await route.fulfill({ response: res, body: `delete WebAssembly.Suspending;\n${await res.text()}` });
-  });
-  await record(page, "desktop, CPU", 5.5, () => page.locator("#rec").click());
-  assert.equal(patched, 1, "the speech worker wasn't served without JSPI");
-  assert.equal(await state(page), "review", await page.textContent("#problem-title"));
-  assert.equal(await page.evaluate(() => window.__sayfold.backend()), "wasm");
-  const text = (await page.inputValue("#text")).toLowerCase();
-  for (const w of EXPECTED_WORDS) assert.ok(text.includes(w), `"${w}" missing from "${text}"`);
-  const wasm = modelRequests(seen).filter((s) => s.url.endsWith(".wasm")).map((s) => new URL(s.url).pathname);
-  assert.equal(wasm.length, 1, wasm.join(", "));
-  assert.match(wasm[0], /\/ort-wasm-simd-threaded-[\w-]+\.wasm$/, "not the plain WebAssembly runtime");
-  assertWorkerPolicy(seen, "desktop, CPU");
-  console.log(`desktop, CPU: "${await page.inputValue("#text")}" (wasm, ${wasm[0]})`);
-  await ctx.close();
-});
-
-// --- a long recording: every sentence, on WebGPU and on the CPU (lab#95) ---------------------------------
+// --- a long recording: every sentence (lab#95) -------------------------------------------------------
 // 48 s of different sentences with thinking pauses, in a room's noise. Before lab#95, parts of up to 20 s
 // lost their last sentences without a word on screen.
-for (const cpu of [false, true]) {
-  const label = `long recording${cpu ? ", CPU" : ""}`;
-  await check(label, async () => {
-    const { ctx, page } = await openPage(label, { viewport: { width: 1280, height: 900 }, colorScheme: "dark" }, { mic: { b64: LONG_B64, snr: LONG_SNR } });
-    if (cpu) {
-      await ctx.route(/\/assets\/worker-[^/]+\.js$/, async (route) => {
-        const res = await route.fetch();
-        await route.fulfill({ response: res, body: `delete WebAssembly.Suspending;\n${await res.text()}` });
-      });
-    }
-    const ms = await record(page, label, LONG_SECONDS + 1, () => page.locator("#rec").click());
-    assert.equal(await state(page), "review", await page.textContent("#problem-title"));
-    const backend = await page.evaluate(() => window.__sayfold.backend());
-    if (cpu) assert.equal(backend, "wasm");
-    const said = await page.inputValue("#text");
-    const text = said.toLowerCase();
-    const lost = LONG_SENTENCES.map((ws, i) => [i + 1, ws.filter((w) => new RegExp(`\\b${w}`).test(text)).length] as const).filter(([, n]) => n < 2).map(([i]) => i);
-    assert.deepEqual(lost, [], `sentence ${lost.join(", ")} of ${LONG_SENTENCES.length} missing from "${said}"`);
-    assert.equal(await page.isVisible("#missing"), false, "says part may be missing, though every sentence is there");
-    console.log(`${label}: all ${LONG_SENTENCES.length} sentences (${backend}, ${ms} ms from Stop for ${LONG_SECONDS.toFixed(1)} s)`);
-    await ctx.close();
-  });
-}
+await check("long recording", async () => {
+  const { ctx, page } = await openPage("long recording", { viewport: { width: 1280, height: 900 }, colorScheme: "dark" }, { mic: { b64: LONG_B64, snr: LONG_SNR } });
+  const ms = await record(page, "long recording", LONG_SECONDS + 1, () => page.locator("#rec").click());
+  assert.equal(await state(page), "review", await page.textContent("#problem-title"));
+  const said = await page.inputValue("#text");
+  const text = said.toLowerCase();
+  const lost = LONG_SENTENCES.map((ws, i) => [i + 1, ws.filter((w) => new RegExp(`\\b${w}`).test(text)).length] as const).filter(([, n]) => n < 2).map(([i]) => i);
+  assert.deepEqual(lost, [], `sentence ${lost.join(", ")} of ${LONG_SENTENCES.length} missing from "${said}"`);
+  assert.equal(await page.isVisible("#missing"), false, "says part may be missing, though every sentence is there");
+  console.log(`long recording: all ${LONG_SENTENCES.length} sentences (${ms} ms from Stop for ${LONG_SECONDS.toFixed(1)} s)`);
+  await ctx.close();
+});
 
 // --- part of a recording came back short: the review says so, and keeps the text -------------------------
 // The worker is served so that it reports a gap with its result, as it does when a part with speech in it
@@ -796,7 +761,7 @@ await check("cap", async () => {
     const { ctx, page } = await openPage(label, { viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
     await ctx.route(/\/assets\/worker-[^/]+\.js$/, async (route) => {
       const res = await route.fetch();
-      await route.fulfill({ response: res, body: `self.onmessage = ({ data: m }) => self.postMessage(m.type === "load" ? { type: "ready", backend: "wasm" } : { type: "result", id: m.id, text: ${JSON.stringify(STUTTER)}, backend: "wasm", gaps: false });` });
+      await route.fulfill({ response: res, body: `self.onmessage = ({ data: m }) => self.postMessage(m.type === "load" ? { type: "ready" } : { type: "result", id: m.id, text: ${JSON.stringify(STUTTER)}, gaps: false });` });
     });
     await page.evaluate((seconds) => {
       const Node = AudioWorkletNode;
@@ -1138,7 +1103,7 @@ await check("live fallback, part way", async () => {
   assert.ok(text.startsWith("New idea. Water the tomatoes every morning, and "), `the text so far wasn't kept, or isn't joined mid-sentence: "${text}"`);
   for (const w of ["plumber", "friday"]) assert.ok(text.toLowerCase().includes(w), `"${w}" missing from "${text}"`);
   for (const w of ["tomatoes", "plumber", "new idea"]) assert.equal(text.toLowerCase().split(w).length - 1, 1, `"${w}" isn't there exactly once in "${text}"`);
-  assert.ok(st.by === "webgpu" || st.by === "wasm", st.by);
+  assert.equal(st.by, "wasm");
   // After visitor-limit, live text is off for the next recording, but this one was partly sent, and its review says so.
   assert.equal(st.sent, true);
   assert.equal(await promiseText(page), PROMISE_SENT_OFF, "the review says a partly sent recording stayed on this device");
@@ -1259,7 +1224,7 @@ await check("live fallback, every reason", async () => {
     for (const w of EXPECTED_WORDS) assert.ok(text.includes(w), `${label}: "${w}" missing from "${text}"`);
     const st = await liveState(page);
     assert.equal(st.reason, reason, label);
-    assert.ok(st.by === "webgpu" || st.by === "wasm", `${label}: ${st.by}`);
+    assert.equal(st.by, "wasm", label);
     const seconds = await page.evaluate(() => window.__sayfold.seconds());
     assert.ok(Math.abs(st.localSeconds - seconds) < 0.01, `${label}: the in-browser model got ${st.localSeconds} of ${seconds} s`);
     assert.equal(server.connections.length - before, reason && label !== "socket won't open" ? 1 : 0, `${label}: connections`);
@@ -1661,7 +1626,7 @@ await check("task list", async () => {
     if (spoken) {
       assert.match(said.toLowerCase(), /milk/, said);
       assert.doesNotMatch(said, /\n- /, said);
-      console.log(`${label}: "${said}" stays plain (${await page.evaluate(() => window.__sayfold.backend())})`);
+      console.log(`${label}: "${said}" stays plain`);
     }
     assert.match(await page.textContent("#text-hint"), /Lines that start with “- ” are sent as a task list/);
 

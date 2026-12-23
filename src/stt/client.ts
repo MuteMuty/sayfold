@@ -1,18 +1,16 @@
 // The page's side of the speech worker. The worker (and the model with it) is only created on first
 // use: when the first recording starts, never on page load.
-import type { Backend } from "../analytics-events.ts";
 import type { FromWorker, ToWorker } from "./messages.ts";
 
 export interface SpeechEvents {
   progress(file: string, loaded: number, total: number, done: boolean): void;
-  ready(backend: Backend): void;
+  ready(): void;
   part(done: number, of: number): void;
 }
 
-/** The text, who made it, and whether part of the recording may be missing from it. */
+/** The text, and whether part of the recording may be missing from it. */
 export interface Transcript {
   text: string;
-  backend: Backend;
   gaps: boolean;
 }
 
@@ -62,10 +60,10 @@ export class Speech {
     if (m.type === "progress") this.on.progress(m.file, m.loaded, m.total, m.done);
     else if (m.type === "ready") {
       this.ready = true;
-      this.on.ready(m.backend);
+      this.on.ready();
     } else if (m.type === "part") this.on.part(m.done, m.of);
     else if (m.type === "result") {
-      this.pending.get(m.id)?.resolve({ text: m.text, backend: m.backend, gaps: m.gaps });
+      this.pending.get(m.id)?.resolve({ text: m.text, gaps: m.gaps });
       this.pending.delete(m.id);
     } else if (m.type === "error") {
       // A failed background load is reported when a transcription asks for the model.
