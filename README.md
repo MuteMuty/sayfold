@@ -104,6 +104,8 @@ npm run build                       # typecheck, then build to dist/
 npm run check:headers -- <url>      # every response sends the Content-Security-Policy header
 ```
 
+`allowScripts` in `package.json` turns off every dependency's install script (esbuild, workerd, fsevents, onnxruntime-node, protobufjs), because Sayfold needs none of them. npm installs esbuild's, workerd's and fsevents' ready-made binaries as part of their packages, onnxruntime-node (which the page never uses) would only download GPU files, and protobufjs only prints a version note. A fresh clone installs, builds and passes the tests with all of them blocked (checked on macOS, lab#104). If an update adds a package with an install script, `npm ci` names it: check what it does, then `npm install-scripts deny <package>`, or `approve` if it's really needed.
+
 `npm run check:headers` checks a running Sayfold: the page, the speech worker's script (found through the page's own script), an unknown address and `/api/listen/status` must each send the `Content-Security-Policy` header, exactly as `src/csp.ts` has it, and the page's meta tag must say the same. Run it from the deployed commit. After a deploy:
 
 ```sh
