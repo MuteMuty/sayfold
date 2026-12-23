@@ -44,9 +44,8 @@ export function trimEndOf(s: string, one: RegExp): string {
   return s.slice(0, end);
 }
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** The text as paragraphs and lists, or null when no line is a "- " item with words. Blank lines end a paragraph. */
+/** The text as paragraphs and lists, or null when no line is a "- " item with words. Blank lines end a paragraph, and
+ *  an item keeps the case it was written in ("y", "iOS", "kg"). */
 export function parseList(text: string): Block[] | null {
   const blocks: Block[] = [];
   let found = false;
@@ -64,7 +63,7 @@ export function parseList(text: string): Block[] | null {
   for (const line of text.split("\n")) {
     const m = ITEM.exec(line);
     const rest = m ? line.slice(m[0].length) : "";
-    const item = WORD.test(rest) && capital(trimEndOf(rest, ITEM_END));
+    const item = WORD.test(rest) && trimEndOf(rest, ITEM_END);
     if (item) {
       found = true;
       endPara();
