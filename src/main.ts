@@ -10,6 +10,7 @@ import { titleFrom, copyNote } from "./core/title.ts";
 import { blocksFrom } from "./core/list.ts";
 import { micProblem, unsupported, MESSAGES, type Problem } from "./core/mic.ts";
 import { cutOff, dropStutter } from "./core/cap.ts";
+import { tidy } from "./core/transcript.ts";
 import { LoadProgress, megabytes } from "./core/progress.ts";
 import { MODEL } from "./stt/model.ts";
 import { Likes, likeLabel, likesHere, shortCount } from "./core/likes.ts";
@@ -308,7 +309,8 @@ async function transcribe() {
     const rest = rec.samples.slice(Math.round(from * rec.rate));
     localSeconds = rest.length / rec.rate;
     const result = await speech.transcribe(rest, rec.rate);
-    const text = cut ? dropStutter(result.text) : result.text;
+    // Tidied last: a dropped stutter can leave the text without its full stop.
+    const text = tidy(cut ? dropStutter(result.text) : result.text);
     finish(rec, joinText(heard, text, liveEnd?.exact ?? false), "wasm", result.gaps || cut);
   } catch (e) {
     console.warn("Sayfold: transcription failed:", e);

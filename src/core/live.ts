@@ -121,7 +121,7 @@ const said = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
  * Otherwise the model started a little before the live text ended (LAG_MARGIN), so the words both heard show
  * once: the longest run of the live text's last words that the model's text starts with, after at most one
  * cut-off word where its audio began. The model starts every part with a capital, so when the live text
- * stopped mid-sentence, a plain capitalised word ("And", not "I" or "NASA") carries on in lower case.
+ * stopped mid-sentence, a plain capitalised word ("And" or "A", not "I" or "NASA") carries on in lower case.
  */
 export function joinText(live: string, rest: string, exact = false): string {
   const a = withoutTrailingBareItems(live).trim();
@@ -139,7 +139,7 @@ export function joinText(live: string, rest: string, exact = false): string {
     }
   }
   const gap = separator(a);
-  if (a && gap === " " && !/[.!?…]["')\]]*$/.test(a) && /^[A-Z][a-z]/.test(b)) b = b[0]!.toLowerCase() + b.slice(1);
+  if (a && gap === " " && !/[.!?…]["')\]]*$/.test(a) && /^(?:[A-Z][a-z]|A\s)/.test(b)) b = b[0]!.toLowerCase() + b.slice(1);
   return a && b ? a + gap + b : a || b;
 }
 

@@ -6,6 +6,7 @@
 // holds more words. Each word is in exactly one text, so none is doubled. If a part is still short,
 // `gaps` says so, and the review screen tells you.
 import { missing, type Part } from "./segments.ts";
+import { trimEndOf } from "./list.ts";
 
 /** Turns the audio of these parts, put end to end, into text. */
 export type Transcribe = (parts: Part[]) => Promise<string>;
@@ -50,4 +51,19 @@ export async function transcript(parts: Part[], transcribe: Transcribe, progress
     } else gaps = true;
   }
   return { text: texts.filter(Boolean).join(" "), gaps };
+}
+
+/**
+ * The model's text with a capital first letter, "I" as a capital, and a full stop at the end. Moonshine writes the same
+ * words with punctuation or without, going by as little as how long the quiet before the first one is (lab#114), so this
+ * is for the takes where it leaves them out. No word is added, dropped or changed; a name that starts small but has
+ * a capital in it ("iPhone") stays as it is.
+ */
+export function tidy(text: string): string {
+  const t = text.trim();
+  if (!/[\p{L}\p{N}]/u.test(t)) return t;
+  const ended = /[.!?…]["'”’)\]]*$/.test(t) ? t : `${trimEndOf(t, /[\s,;:–—-]/)}.`;
+  return ended
+    .replace(/(?<![\p{L}\p{N}.'’/-])i(?=['’](?:m|ve|ll|d)\b|[,;:!?]|\.?(?:\s|$))/gu, "I")
+    .replace(/^([^\p{L}\p{N}]*)(\p{Ll})(?!\p{L}*\p{Lu})/u, (_, before: string, first: string) => before + first.toUpperCase());
 }
