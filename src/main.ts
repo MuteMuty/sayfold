@@ -585,7 +585,8 @@ async function loadLabels() {
 }
 
 function openGitHub(mode: "form" | "on" = link.current ? "on" : "form") {
-  opener = document.activeElement as HTMLElement | null;
+  // Forget token shows the form in the open dialog: closing it still goes back to where the visitor came from.
+  if (!ghDialog.open) opener = document.activeElement as HTMLElement | null;
   ghDialog.dataset.mode = mode;
   ghDialog.setAttribute("aria-labelledby", mode === "on" ? "gh-on-h" : "gh-h");
   if (mode === "form") {
@@ -596,6 +597,12 @@ function openGitHub(mode: "form" | "on" = link.current ? "on" : "form") {
   renderLink();
   if (!ghDialog.open) ghDialog.showModal();
   (mode === "on" ? $("#gh-done") : ghRepo.value ? ghToken : ghRepo).focus();
+}
+
+/** Focus something on the page: now, or when the GitHub dialog closes, as nothing behind it can take focus. */
+function focusOnPage(target: HTMLElement) {
+  if (ghDialog.open) opener = target;
+  else target.focus();
 }
 
 function closeGitHub() {
@@ -701,7 +708,7 @@ sendBtn.addEventListener("click", async () => {
   if (!r.ok) {
     showSendProblem(r.problem);
     // Back on Send (or on the problem, while Send waits for a connection), not at the top of the page.
-    (sendBtn.disabled ? sendProblemText : sendBtn).focus();
+    focusOnPage(sendBtn.disabled ? sendProblemText : sendBtn);
     return;
   }
   const a = $<HTMLAnchorElement>("#sent-link");
@@ -709,7 +716,7 @@ sendBtn.addEventListener("click", async () => {
   a.textContent = where;
   setState("sent");
   say(`Sent to GitHub as ${a.textContent}`);
-  $("#next").focus();
+  focusOnPage($("#next"));
 });
 
 // Sending waits while the browser is offline, and the button comes back by itself with the connection.

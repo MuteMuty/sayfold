@@ -1498,6 +1498,78 @@ await check("send race", async () => {
   await ctx.close();
 });
 
+// --- a long title shows that it goes on, and an answer that comes while the GitHub dialog is open (lab#91) -----------
+const LONG_TITLE = "Water the tomatoes on the balcony every single morning before work, and ask Martin about the ladder";
+for (const [size, viewport, mobile] of [["desktop", { width: 1280, height: 900 }, false], ["phone", { width: 390, height: 844 }, true]] as const) {
+  await check(`long title and dialog, ${size}`, async () => {
+    const label = `long title and dialog, ${size}`;
+    const steps: Step[] = [{ at: 0.4, type: "end-of-turn", turn: 0, text: `${LONG_TITLE}.` }];
+    const { ctx, page, gh } = await openPage(label, { viewport, isMobile: mobile, hasTouch: mobile, colorScheme: "light", ...(mobile && { deviceScaleFactor: 2 }) }, { live: { status: "available", steps, last: null } });
+    await page.waitForFunction(() => window.__sayfold.live().on === true, null, { timeout: 5000 });
+    await record(page, label, 1.5, () => page.locator("#rec").click());
+    assert.equal(await state(page), "review", await page.textContent("#problem-title"));
+
+    // Not being edited: an ellipsis where the title is cut, also after its end was looked at.
+    const title = () => page.evaluate(() => {
+      const t = document.querySelector<HTMLInputElement>("#title");
+      return { cut: t.scrollWidth > t.clientWidth, overflow: getComputedStyle(t).textOverflow, left: t.scrollLeft, value: t.value };
+    });
+    await page.fill("#title", LONG_TITLE);
+    await page.locator("#title").press("End");
+    await page.locator("#text").focus();
+    assert.deepEqual(await title(), { cut: true, overflow: "ellipsis", left: 0, value: LONG_TITLE });
+    await shots(page, `${size}-long-title`);
+    await page.emulateMedia({ colorScheme: "light" });
+
+    await page.locator("#send").click();
+    await page.fill("#gh-repo", REPO);
+    await page.fill("#gh-token", TOKEN);
+    await page.locator("#gh-connect").click();
+    await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>("#gh").open, null, { timeout: 5000 });
+
+    // GitHub refuses while the dialog is open: closing it lands on Send, beside the problem.
+    const sendThenOpen = async () => {
+      await page.locator("#send").click();
+      await page.locator("#gh-open").focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await dialogOpen(page), true);
+    };
+    Object.assign(gh, { delay: 700, issue: 422 });
+    await sendThenOpen();
+    await page.waitForFunction(() => !document.querySelector<HTMLElement>("#send-problem").hidden, null, { timeout: 5000 });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.id === "send", null, { timeout: 2000 }).catch(async () => {
+      throw new Error(`after a refusal, closing the dialog put focus on "${await focused(page)}", not Send`);
+    });
+
+    // It takes the idea while the dialog is open: closing it lands on "Record the next idea".
+    gh.issue = "ok";
+    await sendThenOpen();
+    await waitState(page, ["sent"], 5000);
+    assert.equal(await dialogOpen(page), true, "the dialog closed by itself");
+    await page.keyboard.press(size === "phone" ? "Enter" : "Escape"); // Done has focus, so Enter presses it
+    await page.waitForFunction(() => document.activeElement?.id === "next", null, { timeout: 2000 }).catch(async () => {
+      throw new Error(`closing the dialog put focus on "${await focused(page)}", not Record the next idea`);
+    });
+    assert.equal(gh.issues.at(-1).title, LONG_TITLE, "the issue didn't get the whole title");
+
+    // The same when the token is forgotten in that dialog first.
+    await page.locator("#next").click();
+    await waitState(page, ["recording"], 10000);
+    await page.waitForTimeout(1000);
+    await page.locator("#rec").click();
+    await waitState(page, ["review"], 15000);
+    await sendThenOpen();
+    await waitState(page, ["sent"], 5000);
+    await page.locator("#gh-forget").click();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.id === "next", null, { timeout: 2000 }).catch(async () => {
+      throw new Error(`after Forget token, closing the dialog put focus on "${await focused(page)}", not Record the next idea`);
+    });
+    await ctx.close();
+  });
+}
+
 // --- task lists in the review: "- " lines, typed or from the correction model; "list" is just a word -------------
 await check("task list", async () => {
   for (const [size, viewport, mobile] of [["desktop", { width: 1280, height: 900 }, false], ["phone", { width: 390, height: 844 }, true]] as const) {
