@@ -182,6 +182,7 @@ test("joining the live text and the in-browser model's text", () => {
   assert.equal(joinText("Water the tomatoes and", "Then call."), "Water the tomatoes and then call.");
   assert.equal(joinText("Water the tomatoes,", "I think."), "Water the tomatoes, I think.");
   assert.equal(joinText("Ask", "NASA first."), "Ask NASA first.");
+  assert.equal(joinText("I need", "A new ladder."), "I need a new ladder.");
   assert.equal(joinText("Is it done?", "Yes."), "Is it done? Yes.");
   assert.equal(joinText("", "Call the plumber."), "Call the plumber.");
   assert.equal(joinText(" Water. ", ""), "Water.");

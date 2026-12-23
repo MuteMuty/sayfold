@@ -458,6 +458,9 @@ async function openPage(name: string, opts, { likes = "ok" as "ok" | "down", ini
 
 const state = (page) => page.evaluate(() => window.__sayfold.state());
 
+/** The in-browser model's text starts with a capital and ends its sentence, whatever the model wrote (lab#114). */
+const assertTidy = (text: string) => assert.match(text, /^\p{Lu}[^]*[.!?]$/u, `"${text}"`);
+
 /** The title the clip's transcript should get. The in-browser model writes it with commas on one run and without on
  *  another (lab#114), and the title rule goes by them, so it's either "New idea" or the whole sentence (lab#113). */
 function titleOf(said: string): string {
@@ -602,6 +605,7 @@ await check("desktop", async () => {
   // The review: the words that were said, a title from the first line, the cursor in the text.
   const text = await page.inputValue("#text");
   for (const w of EXPECTED_WORDS) assert.ok(text.toLowerCase().includes(w), `"${w}" missing from "${text}"`);
+  assertTidy(text);
   assert.equal(await page.inputValue("#title"), titleOf(text));
   assert.equal(await page.isVisible("#missing"), false, "says part may be missing from a short clip that came through");
   assert.equal(await page.getAttribute("#text", "aria-describedby"), "text-hint");
@@ -766,8 +770,8 @@ for (const [size, viewport, mobile] of [["desktop", { width: 1280, height: 900 }
 // so that it answers with what the model once made of a cut-off sliver. The microphone is a second of quiet, then a
 // tone: until the cap, or only for a second.
 await check("cap", async () => {
-  const STUTTER = "Send postcards to both grandparents. One, one, one, one,";
-  for (const [label, seconds, text, noted] of [["cap, cut off", 60, "Send postcards to both grandparents.", true], ["cap, finished before it", 1, STUTTER, false]] as const) {
+  const STUTTER = "send postcards to both grandparents and one, one, one, one,";
+  for (const [label, seconds, text, noted] of [["cap, cut off", 60, "Send postcards to both grandparents and.", true], ["cap, finished before it", 1, "Send postcards to both grandparents and one, one, one, one.", false]] as const) {
     const { ctx, page } = await openPage(label, { viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
     await ctx.route(/\/assets\/worker-[^/]+\.js$/, async (route) => {
       const res = await route.fetch();
@@ -824,6 +828,7 @@ await check("phone", async () => {
   await page.locator("#rec").tap();
   await waitState(page, ["review", "problem"], 180000);
   assert.equal(await state(page), "review", await page.textContent("#problem-title"));
+  assertTidy(await page.inputValue("#text"));
   const text = (await page.inputValue("#text")).toLowerCase();
   for (const w of EXPECTED_WORDS) assert.ok(text.includes(w), `"${w}" missing from "${text}"`);
   for (const id of ["#send", "#copy", "#again"]) {
