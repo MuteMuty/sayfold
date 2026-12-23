@@ -10,8 +10,15 @@
 //   `update` of any turn that didn't end as that turn's text.
 // - A `fallback` can come in the middle of a turn. Keep the text received so far (the ended turns and the
 //   latest `update`), and transcribe what comes after it with the in-browser model. Its `seconds` say how
-//   much of the audio the server took (none when absent): the server drains Flux's last words for that audio
-//   before it sends the fallback, so the in-browser model takes the recording from there.
+//   much of the audio the server took (none when absent). Whether the words for all of it came first depends
+//   on why the server stopped:
+//   - When Sayfold itself stops the recording (`session-limit`, `idle`, `visitor-limit`, `cap` from its own counter,
+//     or `error` when the counter can't be reached), the server first drains Flux's last words for that audio.
+//   - When the speech service fails or refuses (`error` when Flux reports an error or its connection goes, `cap` when
+//     Flux or the correction model gets the day's refusal), the fallback comes at once, and the last words may be missing.
+//   The reason alone doesn't tell the two apart, so the page compares `seconds` with when the last words came
+//   (LiveSession.fallBack in src/core/live.ts): it carries on exactly from `seconds` when they came after all of that
+//   audio, and otherwise from a little before them.
 // - Send audio continuously, silence included: a socket with no audio for a few seconds is closed (`idle`).
 //
 // Spoken corrections (lab#109, slice 3): after each `end-of-turn`, the Worker sends `text`, the whole running
@@ -54,7 +61,7 @@ export type ServerMessage =
   | { type: "end-of-turn"; turn: number; text: string }
   /** The whole running text up to and including `turn`, with spoken edits made: it replaces those turns' text. */
   | { type: "text"; turn: number; text: string }
-  /** `seconds`: the audio the server took and turned into text, from the start of the stream; absent when none. */
+  /** `seconds`: the audio the server took, from the start of the stream; absent when none. Its last words may be missing (above). */
   | { type: "fallback"; reason: FallbackReason; seconds?: number };
 
 /** A text frame from the page, or null when it isn't one the protocol knows. */

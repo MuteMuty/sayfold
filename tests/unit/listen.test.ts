@@ -6,7 +6,7 @@ import { handle, isQuotaRefusal } from "../../src/server/listen.ts";
 import {
   DRAIN_MS, FIX_MODEL, FIX_TIMEOUT_MS, FIX_WAIT_MS, IDLE_SECONDS, KEYTERMS, MAX_FRAME_BYTES, MIP_OPT_OUT, NEURONS_PER_AUDIO_SECOND, SESSION_MAX_SECONDS, SPEECH_MODEL, VISITOR_SECONDS_PER_DAY,
 } from "../../src/server/config.ts";
-import { BYTES_PER_SECOND, LISTEN_PATH, STATUS_PATH, parseClientMessage } from "../../src/listen/protocol.ts";
+import { BYTES_PER_SECOND, LISTEN_PATH, STATUS_PATH, parseClientMessage, type FallbackReason } from "../../src/listen/protocol.ts";
 import { AI_ERRORS, audio, fakeAi, flux, listenRequest, replies, setup, typesOut, type FakeSocket } from "./server-fakes.ts";
 import { fixNeurons } from "../../src/server/correct.ts";
 import { STOP_WAIT_MS } from "../../src/core/live.ts";
@@ -352,6 +352,51 @@ test("fallback: says how many seconds of audio it took, so the page can turn the
   b.server.emit("message", audio(1)); // too late: draining
   b.upstream.emit("close");
   assert.deepEqual(b.server.messages, [{ type: "fallback", reason: "idle", seconds: 1 }]);
+});
+
+test("fallback: which ones wait for Flux's last words, and which can't (lab#115, src/listen/protocol.ts)", async () => {
+  const said = flux("Update", "Water the");
+  const rest = flux("Update", "Water the tomatoes.");
+  const quota = JSON.stringify({ type: "Error", code: 3036, description: "Account limited" });
+  type Session = Awaited<ReturnType<typeof connect>> & { s: ReturnType<typeof setup> };
+  const cases: [string, "drains" | "at once", FallbackReason, (c: Session) => void | Promise<void>][] = [
+    ["the recording goes idle", "drains", "idle", () => mock.timers.tick(IDLE_SECONDS * 1000)],
+    ["the recording reaches its limit", "drains", "session-limit", ({ server }) => { for (let i = 0; i < SESSION_MAX_SECONDS; i++) server.emit("message", audio(1)); }],
+    ["the counter reaches the day's cap", "drains", "cap", async ({ s, server }) => {
+      s.rt.meter.add = async () => ({ ok: false, reason: "cap" });
+      server.emit("message", audio(1));
+      await s.settle();
+    }],
+    ["Flux reports an error", "at once", "error", ({ upstream }) => upstream.emit("message", JSON.stringify({ type: "Error", code: "INTERNAL", description: "x" }))],
+    ["Flux closes", "at once", "error", ({ upstream }) => upstream.emit("close")],
+    ["Flux's connection fails", "at once", "error", ({ upstream }) => upstream.emit("error")],
+    ["Flux reports the day's refusal", "at once", "cap", ({ upstream }) => upstream.emit("message", quota)],
+    ["the correction model gets the day's refusal", "at once", "cap", async ({ s, upstream }) => {
+      s.ai.box.fix = () => new Error(AI_ERRORS.quota);
+      upstream.emit("message", flux("EndOfTurn", "New idea.", 1));
+      await s.settle();
+    }],
+  ];
+  for (const [label, how, reason, happen] of cases) {
+    const s = setup();
+    const { server, upstream } = await connect(s);
+    server.emit("message", audio(1));
+    upstream.emit("message", said);
+    await happen({ s, server, upstream });
+    const asked = upstream.messages.some((m) => (m as { type?: string }).type === "CloseStream");
+    assert.equal(asked, how === "drains", `${label}: ${asked ? "asked" : "didn't ask"} Flux for its last words`);
+    assert.equal(server.closed !== null, how === "at once", `${label}: ${server.closed ? "closed at once" : "still open"}`);
+    // Flux's last words, if it still has any, then its close.
+    upstream.emit("message", rest);
+    upstream.emit("close");
+    await s.settle();
+    const messages = server.messages as { type: string; text?: string; reason?: string; seconds?: number }[];
+    const last = messages.at(-1)!;
+    assert.deepEqual([last.type, last.reason], ["fallback", reason], label);
+    assert.ok(last.seconds! >= 1, `${label}: says how much audio it took`);
+    assert.equal(messages.some((m) => m.text === "Water the tomatoes."), how === "drains", `${label}: the last words before the fallback`);
+    assert.deepEqual(server.closed, { code: 1000, reason: "fallback" }, label);
+  }
 });
 
 test("fallback: a second recording from the same visitor gets busy, without opening Flux", async () => {
