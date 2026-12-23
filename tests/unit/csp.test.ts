@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { HtmlTagDescriptor, Plugin, UserConfig } from "vite";
-import { CSP, HEADERS_FILE, directives } from "../../src/csp.ts";
+import { CSP, HEADERS_FILE, META_CSP, directives, headerOnly } from "../../src/csp.ts";
 import { ORIGINS } from "../../src/server/config.ts";
 import { listenUrl } from "../../src/core/live.ts";
 import { allowedOrigin, handle } from "../../src/server/listen.ts";
@@ -47,15 +47,23 @@ test("everything else defaults to Sayfold itself, with nothing to embed and no f
   assert.deepEqual(p.get("form-action"), ["'none'"]);
 });
 
+test("no other site may frame Sayfold: only the header says so, as browsers ignore frame-ancestors in a meta tag (lab#176)", () => {
+  assert.deepEqual(policy(CSP).get("frame-ancestors"), ["'none'"]);
+  assert.equal(policy(META_CSP).has("frame-ancestors"), false);
+  const header = policy(CSP);
+  for (const name of Object.keys(headerOnly)) assert.ok(header.delete(name), `${name} isn't in the header`);
+  assert.deepEqual([...policy(META_CSP)], [...header], "the meta tag isn't the header without its header-only directives");
+});
+
 test("no wildcards, no inline scripts or styles, no JavaScript eval", () => {
-  for (const [name, values] of Object.entries(directives)) {
+  for (const [name, values] of Object.entries({ ...directives, ...headerOnly })) {
     for (const v of values) assert.ok(!/\*|unsafe-inline|(?<!wasm-)unsafe-eval|unsafe-hashes/.test(v), `${name} ${v}`);
   }
 });
 
 // --- the policy as a response header (lab#90) ------------------------------------------------------------
 // A <meta> policy doesn't reach Web Workers, so the speech worker would run with none. The same policy is
-// therefore sent as a header on every response: Cloudflare's _headers file for the page's files, and the
+// therefore sent as a header on every response, with frame-ancestors, which works only there (lab#176): Cloudflare's _headers file for the page's files, and the
 // Worker for what it answers itself. Both come from src/csp.ts, as the meta tag does.
 
 /** Cloudflare's _headers format: a path line, then indented "Name: value" lines, # for comments. */
@@ -95,15 +103,15 @@ const built = async (config: UserConfig) => {
   return { meta: meta?.attrs?.content, headers: files.find((f) => f.fileName === "_headers")?.source };
 };
 
-test("the page's meta tag, the _headers file, the preview server and the Worker all send the very same policy", async () => {
+test("the _headers file, the preview server and the Worker all send the header's policy, and the pages have the meta tag's", async () => {
   const app = await built(appConfig as UserConfig);
-  assert.equal(typeof app.meta, "string");
+  assert.equal(app.meta, META_CSP);
   assert.equal(app.headers, HEADERS_FILE, "the build doesn't write the generated _headers file");
   const header = parseHeaders(String(app.headers)).get("/*")!.get("content-security-policy");
-  assert.equal(header, app.meta, "the _headers policy and the page's meta tag differ");
+  assert.equal(header, CSP);
 
   // vite preview ignores _headers, so the playtest's local build gets the header from the preview server.
-  assert.equal((appConfig as UserConfig).preview?.headers?.["Content-Security-Policy"], app.meta);
+  assert.equal((appConfig as UserConfig).preview?.headers?.["Content-Security-Policy"], CSP);
 
   // The 404 page gets the meta tag too, and its own build pass leaves the app's _headers alone.
   const notFound = await built(notFoundConfig as UserConfig);
@@ -118,7 +126,7 @@ test("the page's meta tag, the _headers file, the preview server and the Worker 
     await handle(new Request(`https://sayfold.brightloopapps.com${LISTEN_PATH}`), s.rt),
     await handle(new Request("https://sayfold.brightloopapps.com/no-such-page"), s.rt),
   ];
-  for (const res of answers) assert.equal(res.headers.get("content-security-policy"), app.meta, `${res.status}`);
+  for (const res of answers) assert.equal(res.headers.get("content-security-policy"), CSP, `${res.status}`);
 });
 
 test("a response the assets already gave the policy keeps it, once", async () => {

@@ -55,9 +55,11 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
-import { CSP } from "../src/csp.ts";
+import { CSP, META_CSP } from "../src/csp.ts";
 import { checkHeaders } from "../scripts/check-headers.ts";
 import { inPageMic } from "../scripts/mic.ts";
 
@@ -436,13 +438,13 @@ async function openPage(name: string, opts, { likes = "ok" as "ok" | "down", ini
   });
   const page = await ctx.newPage();
   page.on("console", (m) => {
-    if (m.type() !== "error") return;
+    if (m.type() !== "error" && m.type() !== "warning") return;
     if (likes === "down" && /Failed to load resource/.test(m.text())) return;
     // GitHub's stand-in answers errors on purpose, and Chromium logs each one.
     if (/Failed to load resource: the server responded with a status of (4\d\d|5\d\d)/.test(m.text()) && gh.calls.length) return;
     if (/net::ERR_FAILED|net::ERR_INTERNET_DISCONNECTED/.test(m.text()) && gh.calls.length) return;
     if (quiet?.test(m.text())) return;
-    fail(`${name}: console error: ${m.text()}`);
+    fail(`${name}: console ${m.type()}: ${m.text()}`);
   });
   page.on("pageerror", (e) => fail(`${name}: page error: ${e.message}`));
   // The speech worker runs under its own policy, the header its script came with (lab#90): anything that
@@ -1204,8 +1206,8 @@ await check("content security policy", async () => {
   });
   const csp = await page.getAttribute('meta[http-equiv="Content-Security-Policy"]', "content");
   assert.ok(csp, "no Content-Security-Policy in the built page");
-  assert.equal(csp, CSP, "the page's meta tag isn't src/csp.ts's policy");
-  // The same policy as a header, on the page, the speech worker's script, an unknown address and the listen
+  assert.equal(csp, META_CSP, "the page's meta tag isn't src/csp.ts's policy");
+  // The same policy, with frame-ancestors, as a header on the page, the speech worker's script, an unknown address and the listen
   // status (scripts/check-headers.ts, which the director also runs against the live site after a deploy).
   const headers = await checkHeaders(base);
   assert.ok(headers.ok, headers.results.filter((r) => r.problem).map((r) => `${r.path}: ${r.problem}`).join("; "));
@@ -1224,6 +1226,24 @@ await check("content security policy", async () => {
   }));
   assert.equal(img, "img-src");
   await ctx.close();
+
+  // Another site can't put Sayfold in a frame (lab#176): the browser refuses it, and shows its own error page there.
+  // The other site is a real server on this machine: Chromium keeps a page from anywhere else off localhost by itself,
+  // so the policy would never be asked.
+  const site = createServer((_, res) => res.setHeader("content-type", "text/html").end(`<!doctype html><title>Another site</title><iframe src="${base}" allow="microphone"></iframe>`));
+  await new Promise<void>((r) => site.listen(0, "localhost", r));
+  const other = await browser.newContext();
+  await other.route(`${LAB}/**`, (r) => r.abort());
+  const around = await other.newPage();
+  const said: string[] = [];
+  around.on("console", (m) => said.push(m.text()));
+  await around.goto(`http://localhost:${(site.address() as AddressInfo).port}/`, { waitUntil: "load" });
+  await around.waitForTimeout(500);
+  const framed = await around.frames()[1].locator("#rec").count();
+  await other.close();
+  site.close();
+  assert.equal(framed, 0, "Sayfold loaded in another site's frame");
+  assert.match(said.join("\n"), /frame-ancestors 'none'/, `the frame was refused, but not by the policy: ${said.join("; ")}`);
 });
 
 // --- send to GitHub, by keyboard (desktop, dark) -------------------------------------------------------

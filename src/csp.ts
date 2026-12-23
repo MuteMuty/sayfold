@@ -4,6 +4,7 @@
 //     would otherwise run with none: Cloudflare's _headers file (HEADERS_FILE, written into dist/ by
 //     vite.csp.ts) for the page's files, the Worker (src/server/listen.ts) for what it answers itself, and
 //     vite preview's own headers for the playtest's local build (vite preview ignores _headers).
+// The two differ on purpose in one thing: frame-ancestors is in the header only (headerOnly below).
 // Requests may go only to Sayfold itself, to GitHub's
 // API (where the visitor's own token sends their idea), and to the lab hub: its like counter and the
 // shared analytics script, which sends to PostHog's EU host. Nothing else can be fetched, beaconed or
@@ -24,7 +25,21 @@ export const directives = {
   "form-action": ["'none'"],
 } as const satisfies Record<string, readonly string[]>;
 
-export const CSP = Object.entries(directives).map(([k, v]) => `${k} ${v.join(" ")}`).join("; ");
+/**
+ * What only the header carries: browsers ignore these in a meta tag and log a warning. No site may put Sayfold in a
+ * frame, not even the lab's own (none does): a page over or around it could trick a visitor into sending, or into
+ * forgetting their GitHub token, and could pass it the microphone under another site's name (lab#176).
+ */
+export const headerOnly = {
+  "frame-ancestors": ["'none'"],
+} as const satisfies Record<string, readonly string[]>;
+
+const text = (policy: Record<string, readonly string[]>) => Object.entries(policy).map(([k, v]) => `${k} ${v.join(" ")}`).join("; ");
+
+/** The whole policy, as the header sends it. */
+export const CSP = text({ ...directives, ...headerOnly });
+/** The pages' meta tag: the header's policy without its header-only directives. */
+export const META_CSP = text(directives);
 
 /** The policy's response header. */
 export const CSP_HEADER = "Content-Security-Policy";

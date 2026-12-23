@@ -1,14 +1,14 @@
 // Checks that a running Sayfold sends its Content-Security-Policy (src/csp.ts) as a header (lab#90): on the
 // page, on the speech worker's script (a <meta> policy doesn't reach Web Workers, so this is the one that
 // matters), on an unknown address (the 404 page) and on the listen status. The page's meta tag must say the
-// same. The policy must be exactly this checkout's, so run it from the commit that was deployed.
+// same without frame-ancestors, which works only in the header (lab#176). The policy must be exactly this checkout's, so run it from the commit that was deployed.
 //
 // Usage: node scripts/check-headers.ts <baseUrl>   (npm run check:headers -- <baseUrl>)
 //   after a deploy:  npm run check:headers -- https://sayfold.brightloopapps.com
 //   a local build:   npx vite preview, or npx wrangler dev (local only), then point it at that address
 // Exit:  0 = every response has the policy, 1 = something is missing (each problem printed)
 import { pathToFileURL } from "node:url";
-import { CSP, CSP_HEADER } from "../src/csp.ts";
+import { CSP, CSP_HEADER, META_CSP } from "../src/csp.ts";
 
 export type HeaderResult = { path: string; status: number; problem?: string };
 export type HeaderReport = { ok: boolean; results: HeaderResult[] };
@@ -48,7 +48,7 @@ export async function checkHeaders(base: string, fetchFn: Fetch = (url) => fetch
 
   const page = await check("/", true, (html) => {
     const meta = metaPolicy(html);
-    return meta === undefined ? "no Content-Security-Policy meta tag" : meta !== CSP ? `the meta tag differs from the header: ${meta}` : undefined;
+    return meta === undefined ? "no Content-Security-Policy meta tag" : meta !== META_CSP ? `the meta tag isn't the header without its header-only directives: ${meta}` : undefined;
   });
   // The page's module scripts, then the speech worker that one of them starts.
   let worker: string | null = null;
