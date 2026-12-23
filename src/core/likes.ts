@@ -34,6 +34,12 @@ export interface LikesDeps {
   timeoutMs?: number;
 }
 
+/**
+ * Whether this page may ask for the likes. The hub answers the lab's own addresses and their workers.dev previews, not
+ * localhost, where every load would only log a CORS error (lab#112). The heart stays hidden there.
+ */
+export const likesHere = (hostname: string): boolean => !["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+
 export const likeLabel = (n: number): string => `Like Sayfold, ${n} ${n === 1 ? "like" : "likes"}`;
 
 /** The count as the heart shows it, at most four characters so it fits beside the footer on a small phone: 999, 1.2k, 12k, 1.2M. The label keeps the exact number. */

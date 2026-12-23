@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIKE_KEY, Likes, likeLabel, shortCount, type LikeState, type LikeStore } from "../../src/core/likes.ts";
+import { LIKE_KEY, Likes, likeLabel, likesHere, shortCount, type LikeState, type LikeStore } from "../../src/core/likes.ts";
 
 const API = "https://lab.brightloopapps.com";
 const RECEIPT = "0123456789abcdef0123456789abcdef";
@@ -275,4 +275,10 @@ test("shortCount: up to 999 as it is, then short, never rounding up past the rea
   assert.deepEqual([1000, 1049, 1250, 1999, 9999].map(shortCount), ["1k", "1k", "1.2k", "1.9k", "9.9k"]);
   assert.deepEqual([10000, 12345, 999999].map(shortCount), ["10k", "12k", "999k"]);
   assert.deepEqual([1000000, 2500000].map(shortCount), ["1M", "2.5M"]);
+});
+
+test("the launch address and workers.dev previews ask for the likes; a local page doesn't, as the hub refuses it (lab#112)", () => {
+  for (const h of ["sayfold.brightloopapps.com", "sayfold.erko-erka1.workers.dev", "1a2b3c4d-sayfold.erko-erka1.workers.dev"]) assert.equal(likesHere(h), true, h);
+  // As location.hostname gives them, IPv6 in brackets.
+  for (const h of ["localhost", "127.0.0.1", "[::1]"]) assert.equal(likesHere(h), false, h);
 });

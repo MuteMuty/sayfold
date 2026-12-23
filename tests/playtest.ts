@@ -38,9 +38,9 @@
 //
 // Every request is watched (pages and the speech worker): nothing may go anywhere but Sayfold's own
 // origin, the lab hub's like API and GitHub's API, both mocked here (never the live ones, and never a
-// real token). The made-up token must only ever reach api.github.com. On localhost the shared analytics
-// script is never fetched; a separate run under a made-up *.brightloopapps.com address checks the usage
-// events with the hub's built script and a stand-in PostHog.
+// real token). The made-up token must only ever reach api.github.com. On localhost the page asks the hub for
+// neither the likes nor the shared analytics script; separate runs under a made-up *.brightloopapps.com address
+// check the likes, and the usage events with the hub's built script and a stand-in PostHog.
 //
 // Usage: node tests/playtest.ts <baseUrl>
 // Env:   PLAYTEST_BROWSER  Chromium-based browser executable (default: Brave)
@@ -125,6 +125,13 @@ const launch = (fakeDevice: boolean, extra: string[] = []) => {
 };
 let browser = await launch(true);
 
+/** A made-up address on the lab's domain, which the browser resolves to the local server (so the speech worker and the
+ *  audio worklet reach it too) and treats as secure: for what the page only does off localhost, the likes and usage events. */
+const LAB_HOST = "sayfold.playtest.brightloopapps.com";
+const { hostname: ownHost, port: ownPort } = new URL(base);
+const labSite = `http://${LAB_HOST}${ownPort ? `:${ownPort}` : ""}`;
+const launchOnLab = () => launch(micMode === "chromium", [`--host-resolver-rules=MAP ${LAB_HOST} ${ownHost}`, `--unsafely-treat-insecure-origin-as-secure=${labSite}`]);
+
 // --- the microphone ------------------------------------------------------------------------
 const micMode = await (async () => {
   const ctx = await browser.newContext();
@@ -200,15 +207,15 @@ function tokenOnlyToGitHub(label: string, seen: Seen[]) {
 }
 
 /** A stateful stand-in for the hub's /api/likes: "ok" (12 likes) or "down". */
-async function mockLikes(ctx, mode: "ok" | "down" = "ok") {
+async function mockLikes(ctx, mode: "ok" | "down" = "ok", origin = own) {
   const api = { total: 12, calls: 0 };
   await ctx.route(`${LAB}/**`, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     api.calls++;
-    const cors = { "access-control-allow-origin": own, vary: "Origin", "cache-control": "no-store" };
+    const cors = { "access-control-allow-origin": origin, vary: "Origin", "cache-control": "no-store" };
     if (url.pathname.startsWith("/analytics/")) {
-      fail(`the analytics script was fetched on ${own}`);
+      fail(`the analytics script was fetched on ${origin}`);
       return route.abort();
     }
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "POST, DELETE", "access-control-allow-headers": "content-type" } });
@@ -398,10 +405,10 @@ function streamedWell(label: string, conn: Connection, seconds: number) {
   assert.deepEqual(conn.texts, ['{"type":"stop"}'], `${label}: ${conn.texts.join(", ")}`);
 }
 
-async function openPage(name: string, opts, { likes = "ok" as "ok" | "down", init = null as null | (() => void), quiet = null as null | RegExp, refused = [] as string[], mic = null as null | { b64: string; snr?: number }, live = {} as Partial<LiveMode> } = {}) {
-  const ctx = await browser.newContext({ ...opts, permissions: ["clipboard-read", "clipboard-write", "microphone"] });
-  await mockLikes(ctx, likes);
-  const gh = await mockGitHub(ctx, own);
+async function openPage(name: string, opts, { likes = "ok" as "ok" | "down", init = null as null | (() => void), quiet = null as null | RegExp, refused = [] as string[], mic = null as null | { b64: string; snr?: number }, live = {} as Partial<LiveMode>, on = { browser, site: own } } = {}) {
+  const ctx = await on.browser.newContext({ ...opts, permissions: ["clipboard-read", "clipboard-write", "microphone"] });
+  const likesApi = await mockLikes(ctx, likes, on.site);
+  const gh = await mockGitHub(ctx, on.site);
   const server = await mockLive(ctx, live);
   ctx.on("requestfailed", (r) => {
     if (refused.includes(r.url()) && !/BLOCKED_BY_CSP|csp/i.test(r.failure()?.errorText ?? "")) fail(`${name}: ${r.url()} failed, but not by the policy: ${r.failure()?.errorText}`);
@@ -416,8 +423,8 @@ async function openPage(name: string, opts, { likes = "ok" as "ok" | "down", ini
     seen.push({ url: u, method: r.method(), headers: r.headers(), body: r.postData() ?? undefined });
     // A request the page's policy must refuse: it may only fail, blocked by the policy.
     if (refused.includes(u)) return void r.response().then((res) => res && fail(`${name}: ${u} wasn't refused`));
-    if (new URL(u).origin === own || u.startsWith(`${LAB}/api/likes`) || new URL(u).origin === GITHUB) return;
-    fail(`${name}: request to somewhere other than Sayfold, the like API and GitHub's API: ${u}`);
+    if (new URL(u).origin === on.site || (on.site !== own && u.startsWith(`${LAB}/api/likes`)) || new URL(u).origin === GITHUB) return;
+    fail(`${name}: request to somewhere other than Sayfold${on.site === own ? "" : ", the like API"} and GitHub's API: ${u}`);
   });
   ctx.on("response", async (r) => {
     const entry = seen.findLast((s) => s.url === r.url() && s.status === undefined);
@@ -441,8 +448,8 @@ async function openPage(name: string, opts, { likes = "ok" as "ok" | "down", ini
   // The speech worker runs under its own policy, the header its script came with (lab#90): anything that
   // policy refuses there (WebAssembly, a model file) shows as an error in the worker's console.
   page.on("worker", (w) => w.on("console", (m) => m.type() === "error" && !quiet?.test(m.text()) && fail(`${name}: speech worker console error: ${m.text()}`)));
-  await page.goto(base, { waitUntil: "load" });
-  return { ctx, page, seen, gh, server };
+  await page.goto(on.site === own ? base : `${on.site}/`, { waitUntil: "load" });
+  return { ctx, page, seen, gh, server, likesApi };
 }
 
 const state = (page) => page.evaluate(() => window.__sayfold.state());
@@ -532,10 +539,8 @@ await check("desktop", async () => {
   assert.equal(modelRequests(seen).length, 0, `fetched on page load: ${modelRequests(seen).map((s) => s.url).join(", ")}`);
   assert.equal(await page.evaluate(() => performance.getEntriesByType("resource").some((e) => e.name.includes("worker"))), false, "the speech worker started on page load");
 
-  // The like heart, from the mocked API.
-  await page.waitForSelector("#like:not([hidden])", { timeout: 5000 });
-  assert.equal(await page.textContent("#like-n"), "12");
-  assert.equal(await page.getAttribute("#like", "aria-label"), "Like Sayfold, 12 likes");
+  // On localhost the likes aren't asked for (openPage fails on any request to the hub), so the heart stays hidden.
+  assert.equal(await page.isVisible("#like"), false, "the heart shows on localhost");
 
   // The footer, exactly.
   const foot = await page.evaluate(() => ({
@@ -1327,16 +1332,6 @@ await check("send", async () => {
 // --- send to GitHub on a phone: GitHub's errors, offline, and Remember on this device -------------------
 await check("send, phone", async () => {
   const { ctx, page, seen, gh } = await openPage("send, phone", { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: "light" });
-  // The footer: the like pill centred against the credit, and Source and Privacy on one line.
-  await page.waitForSelector("#like:not([hidden])", { timeout: 5000 });
-  const foot = await page.evaluate(() => {
-    const box = (el: Element) => el.getBoundingClientRect();
-    const [like, made, source, privacy] = [document.querySelector("#like"), document.querySelector(".made"), ...document.querySelectorAll(".more a")].map(box);
-    return { like: like.top + like.height / 2, made: made.top + made.height / 2, source: source.top, privacy: privacy.top };
-  });
-  assert.ok(Math.abs(foot.like - foot.made) <= 1.5, `the like pill isn't centred on the footer text (${foot.like} vs ${foot.made})`);
-  assert.ok(Math.abs(foot.source - foot.privacy) <= 1, "Privacy wrapped onto a line of its own");
-
   await record(page, "send, phone", 5.5, () => page.locator("#rec").tap());
   assert.equal(await state(page), "review", await page.textContent("#problem-title"));
   const said = await page.inputValue("#text");
@@ -1577,20 +1572,65 @@ for (const [label, init, title, retry] of problemCases) {
   });
 }
 
-// --- the like API down: the heart stays hidden and recording doesn't wait ---------------------------------
-await check("likes down", async () => {
-  const { ctx, page } = await openPage("likes down", { viewport: { width: 1280, height: 900 } }, { likes: "down" });
+// --- a page on localhost, with nothing standing in for anything: no console errors, no requests elsewhere (lab#112) ----
+await check("localhost", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && fail(`localhost: console ${m.type()}: ${m.text()}`));
+  page.on("pageerror", (e) => fail(`localhost: page error: ${e.message}`));
+  // Never let one out: the hub is live.
+  await ctx.route((u: URL) => u.origin !== own, (route) => {
+    fail(`localhost: request to ${route.request().url()}`);
+    return route.abort();
+  });
+  await page.goto(base, { waitUntil: "load" });
+  await page.waitForFunction(() => window.__sayfold.live().on !== null, null, { timeout: 5000 });
   await page.waitForTimeout(800);
+  assert.equal(await page.isVisible("#like"), false, "the heart shows on localhost");
+  await ctx.close();
+});
+
+// --- likes, off localhost: the heart with the hub's count, and hidden when the API is down ------------------------------
+await check("likes", async () => {
+  // With Do Not Track on, so the analytics script stays away (mockLikes fails if it's fetched).
+  const init = () => Object.defineProperty(Navigator.prototype, "doNotTrack", { get: () => "1", configurable: true });
+  const on = { browser: await launchOnLab(), site: labSite };
+  for (const [size, viewport, mobile] of [["desktop", { width: 1280, height: 900 }, false], ["phone", { width: 390, height: 844 }, true]] as const) {
+    const { ctx, page, likesApi } = await openPage(`likes, ${size}`, { viewport, isMobile: mobile, hasTouch: mobile, colorScheme: "light", ...(mobile && { deviceScaleFactor: 2 }) }, { on, init });
+    await page.waitForSelector("#like:not([hidden])", { timeout: 5000 });
+    assert.equal(await page.textContent("#like-n"), "12");
+    assert.equal(await page.getAttribute("#like", "aria-label"), "Like Sayfold, 12 likes");
+    // The footer: the like pill centred against the credit, and Source and Privacy on one line.
+    const foot = await page.evaluate(() => {
+      const box = (el: Element) => el.getBoundingClientRect();
+      const [like, made, source, privacy] = [document.querySelector("#like"), document.querySelector(".made"), ...document.querySelectorAll(".more a")].map(box);
+      return { like: like.top + like.height / 2, made: made.top + made.height / 2, source: source.top, privacy: privacy.top };
+    });
+    assert.ok(Math.abs(foot.like - foot.made) <= 1.5, `${size}: the like pill isn't centred on the footer text (${foot.like} vs ${foot.made})`);
+    assert.ok(Math.abs(foot.source - foot.privacy) <= 1, `${size}: Privacy wrapped onto a line of its own`);
+    await noSideScroll(page, `likes, ${size}`);
+    await shots(page, `${size}-likes`);
+    await (mobile ? page.locator("#like").tap() : page.locator("#like").click());
+    await page.waitForFunction(() => !document.querySelector("#like").hasAttribute("aria-busy"));
+    assert.equal(await page.getAttribute("#like", "aria-pressed"), "true", `${size}: the like didn't take`);
+    assert.equal(await page.textContent("#like-n"), "13");
+    assert.equal(likesApi.total, 13);
+    await ctx.close();
+  }
+  // The like API down: the heart stays hidden and recording doesn't wait.
+  const { ctx, page, likesApi } = await openPage("likes down", { viewport: { width: 1280, height: 900 } }, { likes: "down", on, init });
+  await page.waitForTimeout(800);
+  assert.ok(likesApi.calls > 0, "the page never asked for the likes");
   assert.equal(await page.isVisible("#like"), false);
   await page.locator("#rec").click();
   await waitState(page, ["recording"], 10000);
   await page.locator("#rec").click();
   await ctx.close();
+  await on.browser.close();
 });
 
 // --- usage events (lab#71) ----------------------------------------------------------------------------
-// Sayfold under a made-up sayfold.playtest.brightloopapps.com, which the browser resolves to the local server
-// (so the speech worker and the audio worklet reach it too) and treats as secure, with the hub's
+// Sayfold under LAB_HOST, a made-up address the browser resolves to the local server, with the hub's
 // built script served from LAB_ANALYTICS_JS (never the live one) and PostHog answered here. A recording
 // sent to (a stand-in) GitHub sends exactly $pageview, play_started, play_finished (with only its length
 // bucket and backend) and idea_sent (with nothing at all), and no analytics request holds anything that
@@ -1614,10 +1654,9 @@ async function analytics(dnt: boolean) {
   } catch {
     return fail(`${label}: no shared script at ${ANALYTICS_JS}: build it in the lab's hub with npm run bundle, or set LAB_ANALYTICS_JS`);
   }
-  const host = "sayfold.playtest.brightloopapps.com";
-  const { hostname, port } = new URL(base);
-  const site = `http://${host}${port ? `:${port}` : ""}`;
-  const hostBrowser = await launch(micMode === "chromium", [`--host-resolver-rules=MAP ${host} ${hostname}`, `--unsafely-treat-insecure-origin-as-secure=${site}`]);
+  const host = LAB_HOST;
+  const site = labSite;
+  const hostBrowser = await launchOnLab();
   const probe = await hostBrowser.newPage();
   const userAgent = (await probe.evaluate(() => navigator.userAgent)).replace("HeadlessChrome", "Chrome");
   await probe.close();
