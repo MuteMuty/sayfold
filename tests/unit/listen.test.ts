@@ -844,6 +844,32 @@ test("connected time: a slow recording counts the time it was connected, not jus
   assert.equal(visitorSeconds(s), 30, "30 seconds connected, 3 of audio");
 });
 
+test("connected time: the wait after stop for the last correction adds no visitor seconds and no Flux neurons (lab#116)", async () => {
+  let answer!: (v: unknown) => void;
+  const usage = { prompt_tokens: 1000, completion_tokens: 100 };
+  const s = setup({ ai: fakeAi("ok", () => new Promise((r) => (answer = r))) });
+  const neurons = () => (s.sql.db.prepare("SELECT neurons FROM days").get() as { neurons: number }).neurons;
+  const { server, upstream } = await connect(s);
+  for (let i = 0; i < 5; i++) {
+    server.emit("message", audio(1));
+    mock.timers.tick(1000);
+  }
+  server.emit("message", STOP);
+  mock.timers.tick(1000); // Flux is still open while it sends its last words: this second counts.
+  upstream.emit("message", flux("EndOfTurn", "Let's meet on Monday at ten."));
+  upstream.emit("close");
+  await s.settle();
+  mock.timers.tick(3500); // Flux has closed, and the correction is still running: this doesn't.
+  assert.equal(server.closed, null, "closed before the correction came");
+  answer({ response: "<text>Let's meet on Monday at ten.</text>", usage });
+  await s.settle();
+  assert.deepEqual(server.closed, { code: 1000, reason: "done" });
+  assert.equal(visitorSeconds(s), 6, "5 seconds of audio and 1 waiting for Flux");
+  // The correction model's own neurons still count.
+  const fix = (1000 * 26668 + 100 * 204805) / 1e6;
+  assert.ok(Math.abs(neurons() - (6 * NEURONS_PER_AUDIO_SECOND + fix)) < 1e-6, String(neurons()));
+});
+
 test("connected time: audio sent faster than real time still counts in full", async () => {
   const s = setup();
   const { server, upstream } = await connect(s);
