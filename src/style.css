@@ -247,9 +247,9 @@ kbd {
   font: 600 0.82em/1.5 var(--font-body);
   color: var(--ink);
 }
-/* The keyboard shortcut is only offered where there's likely a keyboard. */
+/* The keyboard shortcut is only offered where there's likely a keyboard, on a line of its own so no word is stranded. */
 .keys { display: none; }
-@media (hover: hover) and (pointer: fine) { .keys { display: inline; } }
+@media (hover: hover) and (pointer: fine) { .keys { display: block; } }
 .help-recording { display: none; }
 [data-state="recording"] .help-idle { display: none; }
 [data-state="recording"] .help-recording { display: inline; }
@@ -469,8 +469,9 @@ a:focus-visible { outline: 2.5px solid var(--focus); outline-offset: 3px; }
 
 /* ---- sending ---- */
 .send-to { margin: -0.35rem 0 0; color: var(--ink-dim); font-size: 0.88rem; }
-/* Part of the recording may be missing: said calmly, above the actions. */
-.missing,
+/* Part of the recording may be missing, or all of it was scratched: said calmly, above the actions, on the
+   shared notice's paper (bl-notice) with the card's quiet line round it. */
+.review-note { margin: 0; border: 1px solid var(--line); }
 .send-problem {
   display: flex;
   flex-direction: column;
@@ -481,8 +482,7 @@ a:focus-visible { outline: 2.5px solid var(--focus); outline-offset: 3px; }
   border-radius: 12px;
   background: var(--accent-soft);
 }
-.send-problem-text,
-.missing { margin: 0; }
+.send-problem-text { margin: 0; }
 
 /* ---- sent: the folded note again, with a tick ---- */
 .sent {
