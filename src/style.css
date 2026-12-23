@@ -6,14 +6,14 @@
      (src/_bl/theme.css), which switches with the device's light/dark setting
      just as this file does, and so do the fonts (--font-display, --font-body).
      The waveform canvas reads --accent and --line-strong back as plain
-     strings, so --line-strong stays a plain rgba() colour here. */
+     strings; --line-strong is a theme extra holding a plain rgba() colour. */
   --paper: var(--c-paper);
   --card: var(--c-paper-2);
   --fold: var(--c-x-fold);
   --ink: var(--c-ink);
   --ink-dim: var(--c-ink-2);
   --line: var(--c-rule);
-  --line-strong: rgba(23, 33, 29, 0.3);
+  --line-strong: var(--c-x-line-strong);
   --accent: var(--c-action);
   --on-accent: var(--c-on-action);
   --accent-soft: color-mix(in srgb, var(--c-action) 14%, transparent);
@@ -25,7 +25,6 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --line-strong: rgba(228, 236, 231, 0.3);
     --accent-soft: color-mix(in srgb, var(--c-action) 16%, transparent);
     color-scheme: dark;
   }
@@ -521,10 +520,10 @@ a:focus-visible { outline: 2.5px solid var(--focus); outline-offset: 3px; }
   border-radius: var(--radius);
   background: var(--card);
   color: var(--ink);
-  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 24px 60px -24px var(--c-x-shade);
   overflow: auto;
 }
-.gh::backdrop { background: rgba(10, 16, 13, 0.5); }
+.gh::backdrop { background: var(--c-x-scrim); }
 .gh-form,
 .gh-on { display: flex; flex-direction: column; }
 .gh[data-mode="form"] .gh-on,
