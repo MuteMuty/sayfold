@@ -11,7 +11,7 @@ import { blocksFrom } from "./core/list.ts";
 import { micProblem, unsupported, MESSAGES, type Problem } from "./core/mic.ts";
 import { LoadProgress, megabytes } from "./core/progress.ts";
 import { MODEL } from "./stt/model.ts";
-import { Likes, likeLabel, shortCount } from "./core/likes.ts";
+import { Likes, likeLabel, likesHere, shortCount } from "./core/likes.ts";
 import { loadAnalytics, track } from "./analytics.ts";
 import { EVENTS, playEvents, PROJECT, type Backend, type Finisher } from "./analytics-events.ts";
 import { LiveSession, fallbackNote, joinText, listenUrl, liveStatus, promiseLine, type LiveEnd, type Part, type SocketLike } from "./core/live.ts";
@@ -734,7 +734,7 @@ else setState("idle");
 
 // --- likes -----------------------------------------------------------------------------------
 // A heart with the live count from the lab hub (see core/likes.ts). It stays hidden until the
-// count loads and recording never waits for it.
+// count loads and recording never waits for it. On localhost it isn't asked for.
 const likeBtn = $<HTMLButtonElement>("#like");
 const likes = new Likes({
   fetch: (...a) => fetch(...a),
@@ -757,7 +757,7 @@ likeBtn.addEventListener("click", () => {
   }
   void likes.toggle();
 });
-void likes.load();
+if (likesHere(location.hostname)) void likes.load();
 // The shared analytics script comes once the page is idle, and only where it may send.
 loadAnalytics(PROJECT, EVENTS);
 
