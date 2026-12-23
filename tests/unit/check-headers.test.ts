@@ -1,12 +1,12 @@
 // The header check the director runs against the live site after a deploy (scripts/check-headers.ts):
 // the page, the speech worker's script, an unknown address and the listen status must each carry the
-// policy from src/csp.ts, and the page's meta tag must say the same. Here against a stand-in site.
+// policy from src/csp.ts, and the page's meta tag the same without its header-only directives. Here against a stand-in site.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkHeaders, workerScript } from "../../scripts/check-headers.ts";
-import { CSP } from "../../src/csp.ts";
+import { CSP, META_CSP } from "../../src/csp.ts";
 
-const PAGE = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${CSP}">
+const PAGE = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${META_CSP}">
 <script type="module" crossorigin src="/assets/index-C7hGIUI0.js"></script></head></html>`;
 const ENTRY = `send(t){this.worker||(this.worker=new Worker(new URL("/assets/worker-CtRcXy0y.js",import.meta.url),{type:"module"}))}`;
 
@@ -50,10 +50,19 @@ test("fails when the page comes without the policy, or with a different one", as
   assert.match(other.results[0].problem!, /differs from src\/csp\.ts/);
 });
 
-test("fails when the page's meta tag and its header differ", async () => {
-  const r = await checkHeaders("https://x.test", site({ page: PAGE.replace(CSP, "default-src 'self'") }).fetchFn);
+test("fails when the page's meta tag isn't the header without its header-only directives", async () => {
+  // A different policy, and the header's own, whose frame-ancestors a browser ignores in a meta tag with a warning.
+  for (const meta of ["default-src 'self'", CSP]) {
+    const r = await checkHeaders("https://x.test", site({ page: PAGE.replace(META_CSP, meta) }).fetchFn);
+    assert.equal(r.ok, false, meta);
+    assert.match(r.results[0].problem!, /meta tag/);
+  }
+});
+
+test("fails when the header lets other sites frame the page (lab#176)", async () => {
+  const r = await checkHeaders("https://x.test", site({ policy: META_CSP }).fetchFn);
   assert.equal(r.ok, false);
-  assert.match(r.results[0].problem!, /meta tag/);
+  for (const x of r.results) assert.match(x.problem!, /differs from src\/csp\.ts/, x.path);
 });
 
 test("fails when the speech worker's script can't be found", async () => {
