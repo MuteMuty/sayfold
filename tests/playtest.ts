@@ -560,6 +560,9 @@ await check("desktop", async () => {
   assert.equal(await page.isVisible(".keys"), true, "the Space hint isn't shown on desktop");
   assert.match(await page.textContent("#rec-help"), /Up to 2 minutes/);
   assert.equal(await page.isVisible("text=Sayfold understands English."), true, "the English-only line isn't shown");
+  // One sentence about recording, then the shortcut, each on a line of its own: no word stranded (lab#101).
+  const help = await page.evaluate(() => [document.querySelector(".help-idle").getClientRects().length, document.querySelector<HTMLElement>(".keys").offsetHeight]);
+  assert.ok(help[0] === 1 && help[1] < 36, `the help line wraps: ${help.join(", ")}`);
   await shots(page, "desktop-idle");
   await page.emulateMedia({ colorScheme: "dark" });
 
@@ -750,8 +753,79 @@ await check("gap note", async () => {
     assert.equal((await page.textContent("#missing")).trim(), MISSING_NOTE);
     assert.equal(await page.getAttribute("#text", "aria-describedby"), "missing text-hint");
     assert.match((await page.inputValue("#text")).toLowerCase(), /tomatoes/, "the text wasn't kept");
+    // Calm: the note's own paper, as the card has, with no signal colour (lab#101).
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      const look = await page.evaluate(() => ["#missing", ".note"].map((q) => ((c) => [c.backgroundColor, c.borderTopColor])(getComputedStyle(document.querySelector(q)))));
+      assert.deepEqual(look[0], look[1], `the missing-part note isn't neutral in ${colorScheme}`);
+    }
     await noSideScroll(page, `gap note, ${size}`);
     await shots(page, `${size}-review-gap`);
+    await ctx.close();
+  }
+});
+
+// --- a long transcript opens at its first line (lab#101) ------------------------------------------------------------
+for (const [size, viewport, mobile] of [["desktop", { width: 1280, height: 900 }, false], ["phone", { width: 390, height: 844 }, true]] as const) {
+  await check(`long transcript, ${size}`, async () => {
+    const label = `long transcript, ${size}`;
+    const long = `Plans for the garden. ${"Plant the carrots near the kitchen window, where the soil is soft. ".repeat(20)}Then rest.`;
+    const steps: Step[] = [{ at: 0.4, type: "end-of-turn", turn: 0, text: long }];
+    const { ctx, page } = await openPage(label, { viewport, isMobile: mobile, hasTouch: mobile, colorScheme: "light", ...(mobile && { deviceScaleFactor: 2 }) }, { live: { status: "available", steps, last: null } });
+    await page.waitForFunction(() => window.__sayfold.live().on === true, null, { timeout: 5000 });
+    await record(page, label, 1.5, () => page.locator("#rec").click());
+    assert.equal(await state(page), "review", await page.textContent("#problem-title"));
+    await page.waitForTimeout(200);
+    const at = await page.evaluate(() => {
+      const t = document.querySelector<HTMLTextAreaElement>("#text");
+      return { longer: t.scrollHeight > t.clientHeight, top: t.scrollTop, caret: t.selectionStart, page: scrollY, focus: document.activeElement.id };
+    });
+    assert.deepEqual(at, { longer: true, top: 0, caret: 0, page: 0, focus: "text" });
+    await shots(page, `${size}-long-transcript`);
+    await ctx.close();
+  });
+}
+
+// --- the 2-minute cap in the middle of a sentence (lab#101) ------------------------------------------------------------
+// Each batch of audio reaches the page's recorder 40 times, so the cap comes after 3 s, and the speech worker is served
+// so that it answers with what the model once made of a cut-off sliver. The microphone is a second of quiet, then a
+// tone: until the cap, or only for a second.
+await check("cap", async () => {
+  const STUTTER = "Send postcards to both grandparents. One, one, one, one,";
+  for (const [label, seconds, text, noted] of [["cap, cut off", 60, "Send postcards to both grandparents.", true], ["cap, finished before it", 1, STUTTER, false]] as const) {
+    const { ctx, page } = await openPage(label, { viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
+    await ctx.route(/\/assets\/worker-[^/]+\.js$/, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: `self.onmessage = ({ data: m }) => self.postMessage(m.type === "load" ? { type: "ready", backend: "wasm" } : { type: "result", id: m.id, text: ${JSON.stringify(STUTTER)}, backend: "wasm", gaps: false });` });
+    });
+    await page.evaluate((seconds) => {
+      const Node = AudioWorkletNode;
+      window.AudioWorkletNode = class extends Node {
+        constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
+          super(...args);
+          let handler: ((e: MessageEvent) => void) | null = null;
+          this.port.addEventListener("message", (e) => { for (let i = 0; i < 40; i++) handler?.(e); });
+          this.port.start();
+          Object.defineProperty(this.port, "onmessage", { set: (f) => { handler = f; } });
+        }
+      };
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext();
+        const tone = ctx.createOscillator();
+        const dest = ctx.createMediaStreamDestination();
+        tone.connect(dest);
+        await ctx.resume();
+        tone.start(ctx.currentTime + 1);
+        tone.stop(ctx.currentTime + 1 + seconds);
+        return dest.stream;
+      };
+    }, seconds);
+    await page.locator("#rec").click();
+    await waitState(page, ["review", "problem"], 20000);
+    assert.equal(await state(page), "review", `${label}: ${await page.textContent("#problem-title")}`);
+    assert.equal(await page.evaluate(() => window.__sayfold.seconds()), 120, label);
+    assert.equal(await page.inputValue("#text"), text, label);
+    assert.equal(await page.isVisible("#missing"), noted, `${label}: the note that part may be missing`);
     await ctx.close();
   }
 });

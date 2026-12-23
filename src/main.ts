@@ -9,6 +9,7 @@ import { clock, MAX_SECONDS } from "./core/time.ts";
 import { titleFrom, copyNote } from "./core/title.ts";
 import { blocksFrom } from "./core/list.ts";
 import { micProblem, unsupported, MESSAGES, type Problem } from "./core/mic.ts";
+import { cutOff, dropStutter } from "./core/cap.ts";
 import { LoadProgress, megabytes } from "./core/progress.ts";
 import { MODEL } from "./stt/model.ts";
 import { Likes, likeLabel, likesHere, shortCount } from "./core/likes.ts";
@@ -297,7 +298,9 @@ async function transcribe() {
   // The live text so far, and the second from which the in-browser model takes over (all of it without live text).
   const heard = liveEnd?.text ?? "";
   const from = liveEnd ? liveEnd.from : 0;
-  if (from === null || rec.seconds - from < MIN_REST) return finish(rec, heard, "server", false);
+  // Cut off by the cap in the middle of a sentence: the review says part may be missing (core/cap.ts).
+  const cut = cutOff(rec.samples, rec.rate);
+  if (from === null || rec.seconds - from < MIN_REST) return finish(rec, heard, "server", cut);
   setState("working");
   if (speech.ready) showTranscribing();
   else showLoad();
@@ -308,7 +311,8 @@ async function transcribe() {
     localSeconds = rest.length / rec.rate;
     const result = await speech.transcribe(rest, rec.rate);
     backend = result.backend;
-    finish(rec, joinText(heard, result.text, liveEnd?.exact ?? false), result.backend, result.gaps);
+    const text = cut ? dropStutter(result.text) : result.text;
+    finish(rec, joinText(heard, text, liveEnd?.exact ?? false), result.backend, result.gaps || cut);
   } catch (e) {
     console.warn("Sayfold: transcription failed:", e);
     // The recording stays, so Try again doesn't need a new one.
@@ -348,8 +352,11 @@ function showReview(text: string, gaps = false, scratched = false) {
   renderPreview();
   setState("review");
   say(scratched ? scratchedNote.textContent! : gaps ? `Your idea is ready to review. ${missingNote.textContent}` : "Your idea is ready to review");
-  textIn.focus();
-  textIn.setSelectionRange(text.length, text.length);
+  textIn.focus({ preventScroll: true });
+  scrollTo(0, 0);
+  // From its first line: with the caret at the end, a long text would open scrolled to the bottom (lab#101).
+  textIn.setSelectionRange(0, 0);
+  textIn.scrollTop = 0;
   renderSend();
   if (link.current && !labels) void loadLabels();
 }
